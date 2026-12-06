@@ -1,0 +1,1306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Critter Buddy</title>
+<style>
+  html, body { margin:0; height:100%; background:transparent; overflow:hidden; user-select:none; }
+  canvas { display:block; image-rendering:pixelated; }
+  #bubble { position:absolute; transform:translateX(-50%); max-width:86%; padding:3px 7px 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    font:11px/1.25 ui-monospace, Consolas, monospace; color:#e8e2dc; background:#1d1d1dee; border:1px solid #D97757; border-radius:6px;
+    pointer-events:none; opacity:0; transition:opacity .25s; }
+  #bubble.show { opacity:1; }
+  #bubble b { color:#D97757; font-weight:600; }
+  #bubble .rc { display:inline-block; width:7px; height:7px; border-radius:50%; background:#E8456B; margin-right:5px; vertical-align:1px; animation:rc 1s steps(2) infinite; }
+  @keyframes rc { 50% { opacity:.25; } }
+  #bubble i { font-style:normal; color:#1a1a1a; background:#D97757; border-radius:3px; padding:0 3px; margin-left:3px; font-size:10px; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="bubble"></div>
+<script>
+// =====================================================================
+//  setup
+// =====================================================================
+const qs = new URLSearchParams(location.search);
+const STW = 64, STH = 34, GROUND = 31;          // stage in character units
+const U = +qs.get('u') || 7;                      // screen px per unit
+const cv = document.getElementById('stage');
+cv.width = STW * U; cv.height = STH * U;
+let G = cv.getContext('2d', { willReadFrequently: true });
+const bubbleEl = document.getElementById('bubble');
+let bubbleOn = qs.get('bubble') !== '0';
+
+const COL = { eye:'#141414', grey:'#8C8C8C', dgrey:'#4a4a4a', heart:'#E8456B', star:'#F2C14E', water:'#7FB2E5',
+              fish:'#5DA9E9', green:'#7BC67E', paper:'#f4efe9', ink:'#9a948d', wood:'#8a5a3c' };
+let BODY = '#D97757';
+function shadeOf(hex, f = 0.85) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.round(((n >> 16) & 255) * f), g = Math.round(((n >> 8) & 255) * f), b = Math.round((n & 255) * f);
+  return '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
+}
+const lighten = (hex, k = 0.25) => {
+  const n = parseInt(hex.slice(1), 16), m = c => Math.round(c + (255 - c) * k);
+  return '#' + ((1 << 24) | (m((n >> 16) & 255) << 16) | (m((n >> 8) & 255) << 8) | m(n & 255)).toString(16).slice(1);
+};
+
+function R(x, y, w, h, c) {   // crisp rectangle in unit space
+  const x0 = Math.round(x * U), y0 = Math.round(y * U), x1 = Math.round((x + w) * U), y1 = Math.round((y + h) * U);
+  G.fillStyle = c; G.fillRect(x0, y0, x1 - x0, y1 - y0);
+}
+const r2 = v => Math.round(v * 2) / 2;
+const step = (t, ms, n) => Math.floor(t / ms) % n;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function rng(seed) { return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; }
+
+// tiny pixel glyphs (cell = 0.5 unit)
+const GLYPHS = {
+  Z: ['111','001','010','100','111'],
+  '?': ['0110','1001','0010','0100','0000','0100'],
+  '!': ['1','1','1','0','1'],
+  note: ['0011','0011','0010','0010','1110','1110'],
+  heart: ['01010','11111','11111','01110','00100'],
+  star: ['010','111','010'],
+  sparkle: ['00100','00100','11011','00100','00100'],
+  check: ['00001','00010','10100','01000'],
+  brace: ['011','010','100','010','011'],
+};
+function glyph(name, x, y, c, px = 0.5) {
+  GLYPHS[name].forEach((row, j) => [...row].forEach((v, i) => { if (v === '1') R(x + i * px, y + j * px, px, px, c); }));
+}
+
+// =====================================================================
+//  the character
+// =====================================================================
+function eye(x, y, type, side) {
+  const E = COL.eye;
+  switch (type) {
+    case 'closed': R(x - 0.25, y + 0.5, 1.5, 0.5, E); break;
+    case 'half':   R(x, y + 0.5, 1, 0.5, E); break;
+    case 'happy':  R(x - 0.25, y + 0.5, 0.5, 0.5, E); R(x + 0.25, y, 0.5, 0.5, E); R(x + 0.75, y + 0.5, 0.5, 0.5, E); break;
+    case 'wide':   R(x - 0.25, y - 0.25, 1.5, 1.5, E); R(x, y, 0.5, 0.5, COL.paper); break;
+    case 'x':      [[-0.25,-0.25],[0.75,-0.25],[0.25,0.25],[-0.25,0.75],[0.75,0.75]].forEach(([a,b]) => R(x + a, y + b, 0.5, 0.5, E)); break;
+    case 'heart':  R(x - 0.5, y - 0.25, 0.75, 0.5, COL.heart); R(x + 0.75, y - 0.25, 0.75, 0.5, COL.heart); R(x - 0.5, y + 0.25, 2, 0.5, COL.heart); R(x, y + 0.75, 1, 0.5, COL.heart); break;
+    case 'angry':  if (side < 0) { R(x, y, 0.5, 1, E); R(x + 0.5, y + 0.5, 0.5, 0.5, E); } else { R(x + 0.5, y, 0.5, 1, E); R(x, y + 0.5, 0.5, 0.5, E); } break;
+    case 'sad':    if (side < 0) { R(x + 0.5, y, 0.5, 1, E); R(x, y + 0.5, 0.5, 0.5, E); } else { R(x, y, 0.5, 1, E); R(x + 0.5, y + 0.5, 0.5, 0.5, E); } break;
+    case 'focus':  R(x, y + 0.25, 1, 0.75, E); break;     // slightly narrowed, concentrating
+    case 'none': break;
+    default:       R(x, y, 1, 1, E);
+  }
+}
+
+let lastGeom = null;
+function drawChar(cx, gy, P = {}, record = true) {
+  const W = P.w ?? 8, H = P.h ?? 6, dy = P.dy ?? 0, dx = P.dx ?? 0, legLen = P.legLen ?? 2;
+  const col = P.color || BODY, sh = shadeOf(col);
+  const bx = r2(cx - W / 2 + dx), bb = r2(gy - legLen + dy), bt = bb - H;
+  const turn = P.turn || 0;
+  const lifts = P.lifts || [0, 0, 0, 0], ldx = P.legDx || [0, 0, 0, 0];
+  const geom = { bx, bt, bb, W, H, cx: cx + dx, gy, col, turn };
+  if (P.fxBack) P.fxBack(geom);
+
+  // soft ground shadow – shrinks when airborne
+  if (P.shadow !== false) {
+    const air = Math.max(0, -dy), sw = Math.max(3, W - air * 0.8);
+    G.globalAlpha = 0.28; R(r2(cx + dx - sw / 2), gy, sw, 0.5, '#000'); G.globalAlpha = 1;
+  }
+
+  [0, 2, 5, 7].forEach((p, i) => {   // legs
+    const lx = bx + Math.round(p * W / 8 * 2) / 2 + ldx[i];
+    const L = legLen - lifts[i];
+    if (L > 0) R(lx, bb, 1, L, i === 1 || i === 2 ? (turn ? sh : col) : col);
+  });
+
+  R(bx, bt, W, H, col);                // body
+  if (turn > 0) R(bx, bt, 1, H, sh);
+  if (turn < 0) R(bx + W - 1, bt, 1, H, sh);
+  if (P.blush) { G.globalAlpha = 0.45; R(bx + 0.5 + turn, bt + 2.5, 1, 0.5, COL.heart); R(bx + W - 1.5 + turn, bt + 2.5, 1, 0.5, COL.heart); G.globalAlpha = 1; }
+
+  const arm = (side, type, ady) => {
+    const far = (side < 0 && turn > 0) || (side > 0 && turn < 0);
+    const c = far ? sh : col, wA = far ? 1 : 2;
+    const xs = side < 0 ? bx - wA : bx + W;
+    switch (type) {
+      case 'side': R(xs, bt + 2 + ady, wA, 2, c); break;
+      case 'high': R(xs, bt + ady, wA, 2, c); break;
+      case 'down': R(side < 0 ? bx - 1 : bx + W, bt + 3 + ady, 1, 2.5, c); break;
+      case 'up':   R(side < 0 ? bx : bx + W - 2, bt - 2 + ady, 2, 2, c); break;
+      case 'out':  R(side < 0 ? bx - 3 : bx + W, bt + 2 + ady, 3, 1.5, c); break;
+      case 'fwd':  R(side < 0 ? bx - 1 : bx + W, bt + 3.5 + ady, 1, 1, c); break;
+      case 'chin': R(side < 0 ? bx - 1 : bx + W, bt + 2.5 + ady, 1, 1.5, c); R(side < 0 ? bx - 0.5 : bx + W - 0.5, bt + 2.5 + ady, 1, 0.5, c); break;
+    }
+  };
+  arm(-1, P.armL ?? 'side', P.armLdy ?? 0);
+  arm( 1, P.armR ?? 'side', P.armRdy ?? 0);
+
+  if (!P.back) {
+    const e = P.eyes || 'open';
+    const [eL, eR] = Array.isArray(e) ? e : [e, e];
+    const edx = clamp((P.eyeDx || 0) + turn, -1, 1), ey = bt + 1 + (P.eyeDy || 0);
+    eye(bx + 1 + edx, ey, eL, -1);
+    eye(bx + W - 2 + edx, ey, eR, 1);
+    if (P.mouth === 'o') R(bx + W / 2 - 0.5 + edx * 0.5, bt + 3, 1, 1, COL.eye);
+    if (P.mouth === 'yawn') { R(bx + W / 2 - 0.75 + edx * 0.5, bt + 2.75, 1.5, 1.75, COL.eye); R(bx + W / 2 - 0.25 + edx * 0.5, bt + 3.75, 0.5, 0.5, '#b8324f'); }
+    if (P.mouth === 'line') R(bx + W / 2 - 1 + edx * 0.5, bt + 3.5, 2, 0.5, COL.eye);
+    if (P.mouth === 'smile') { R(bx + W / 2 - 1 + edx * 0.5, bt + 3.25, 0.5, 0.5, COL.eye); R(bx + W / 2 - 0.5 + edx * 0.5, bt + 3.75, 1, 0.5, COL.eye); R(bx + W / 2 + 0.5 + edx * 0.5, bt + 3.25, 0.5, 0.5, COL.eye); }
+  }
+  if (P.fx) P.fx(geom);
+  if (record) lastGeom = geom;
+}
+
+// =====================================================================
+//  props & effects
+// =====================================================================
+function floaters(t, g, name, color, period, n) {
+  for (let i = 0; i < n; i++) {
+    const ph = ((t / period) + i / n) % 1;
+    G.globalAlpha = 1 - ph;
+    glyph(name, r2(g.cx + (i % 2 ? 3 : -4) + Math.sin(ph * 6) * 0.5), r2(g.bt - 1 - ph * 6), color);
+    G.globalAlpha = 1;
+  }
+}
+function zzz(t, g) {
+  for (let i = 0; i < 3; i++) {
+    const ph = ((t / 1800) + i / 3) % 1;
+    G.globalAlpha = 1 - ph;
+    glyph('Z', r2(g.bx + g.W + ph * 3), r2(g.bt - 1 - ph * 5), '#cfc8c0', ph > 0.5 ? 0.75 : 0.5);
+    G.globalAlpha = 1;
+  }
+}
+function confetti(t, g) {
+  const rnd = rng(7), cols = ['#F2C14E', '#5DA9E9', '#E8456B', '#7BC67E', COL.paper, BODY];
+  for (let i = 0; i < 30; i++) {
+    const vx = (rnd() - 0.5) * 0.03, vy = -0.02 - rnd() * 0.02, start = rnd() * 300, c = cols[i % cols.length];
+    const tt = Math.max(0, t - start); if (!tt) continue;
+    const x = g.cx + vx * tt, y = g.bt - 1 + vy * tt + 0.000025 * tt * tt;
+    if (y > g.gy) continue;
+    R(r2(x), r2(y), 0.5, step(tt, 120, 2) ? 0.5 : 0.25, c);
+  }
+}
+function rainCloud(t, g) {
+  const cx = g.cx, cy = g.bt - 6;
+  R(cx - 3.5, cy, 7, 1.5, '#5d5d5d'); R(cx - 2, cy - 1, 3, 1, '#5d5d5d'); R(cx + 0.5, cy - 0.5, 2, 0.5, '#5d5d5d');
+  for (let i = 0; i < 4; i++) {
+    const ph = ((t / 500) + i * 0.37) % 1;
+    R(cx - 2.5 + i * 1.5, r2(cy + 1.5 + ph * (g.bt - cy - 1.5)), 0.25, 0.75, COL.water);
+  }
+}
+function steam(t, g) {
+  for (const s of [-1, 1]) for (let i = 0; i < 2; i++) {
+    const ph = ((t / 700) + i / 2) % 1;
+    G.globalAlpha = 1 - ph;
+    R(r2(s < 0 ? g.bx - 1 - ph * 1.5 : g.bx + g.W + ph * 1.5), r2(g.bt - 1 - ph * 3), 1, 1, '#9a9a9a');
+    G.globalAlpha = 1;
+  }
+}
+function dizzyStars(t, g) {
+  for (let i = 0; i < 3; i++) {
+    const a = t / 260 + i * 2.094;
+    glyph('star', r2(g.cx - 0.75 + Math.cos(a) * 4), r2(g.bt - 2 + Math.sin(a) * 0.75), COL.star);
+  }
+}
+function laptop(t, g) {
+  const x = g.cx - 3.5, y = g.gy - 3.5;
+  R(x, y, 7, 3.5, '#3c3c3c'); R(x, y, 7, 0.5, COL.grey); R(x - 0.5, g.gy - 0.5, 8, 0.5, COL.grey);
+  R(x + 3.25, y + 1.5, 0.5, 0.5, step(t, 500, 2) ? BODY : '#5a5a5a');
+  // little code fragments popping out of the keyboard
+  for (let i = 0; i < 3; i++) {
+    const ph = ((t / 900) + i / 3) % 1;
+    G.globalAlpha = 1 - ph;
+    if (i === 1) glyph('brace', r2(x + 3 + Math.sin(ph * 5) * 2), r2(y - 1.5 - ph * 4), COL.green);
+    else R(r2(x + 1 + i * 2.25), r2(y - 1 - ph * 4), i ? 1 : 1.5, 0.5, i ? '#cfc8c0' : COL.green);
+    G.globalAlpha = 1;
+  }
+}
+function spinner(t, g, cx = g.cx - 0.25, cy = g.bt - 3.25) {
+  const k = step(t, 110, 8);
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    R(r2(cx + Math.cos(a) * 1.75), r2(cy + Math.sin(a) * 1.75), 0.5, 0.5, i === k ? BODY : (i === (k + 7) % 8 ? '#8a5442' : '#3d3d3d'));
+  }
+}
+function cable(t, g) {
+  const x = g.bx + g.W + 1, y = g.gy;
+  R(x, y - 0.5, 2, 0.5, COL.grey); R(x + 2, y - 1, 0.5, 0.5, COL.grey); R(x + 2.5, y - 1.5, 0.5, 0.5, COL.grey); R(x + 3, y - 2, 0.5, 0.5, COL.grey);
+  if (step(t, 600, 5) === 4) glyph('star', x + 3.5, y - 3.5, COL.star);
+}
+function book(t, g) {   // open book held in front, pages flip every so often
+  const x = g.cx - 3, y = g.bt + 2.5, f = t % 2400;
+  R(x - 0.25, y + 2.5, 6.5, 0.5, COL.wood);
+  R(x, y, 6, 2.5, COL.paper); R(x + 2.75, y, 0.5, 2.5, '#d9d2c9');
+  for (let i = 0; i < 3; i++) { R(x + 0.5, y + 0.5 + i * 0.6, 1.75, 0.25, COL.ink); R(x + 3.5, y + 0.5 + i * 0.6, i === 2 ? 1 : 2, 0.25, COL.ink); }
+  if (f < 150) R(x + 3.25, y - 1, 2.25, 2.5, '#ffffff');        // page lifting
+  else if (f < 300) R(x + 2.75, y - 1.5, 0.5, 2.5, '#ffffff');   // page upright
+  else if (f < 450) R(x + 0.5, y - 1, 2.25, 2.5, '#ffffff');     // page landing
+}
+function magnifier(t, g) {
+  const lx = r2(g.bx + g.W + 3 + Math.cos(t / 420) * 1.5), ly = r2(g.bt + 1 + Math.sin(t / 310) * 1.25);
+  G.globalAlpha = 0.35; R(lx - 1, ly - 1, 2, 2, COL.water); G.globalAlpha = 1;
+  R(lx - 1.5, ly - 1.5, 3, 0.5, COL.grey); R(lx - 1.5, ly + 1, 3, 0.5, COL.grey);
+  R(lx - 1.5, ly - 1, 0.5, 2, COL.grey); R(lx + 1, ly - 1, 0.5, 2, COL.grey);
+  R(lx - 0.75, ly - 0.75, 0.5, 0.5, '#e6f2ff');
+  R(lx - 2, ly + 1.5, 0.5, 0.5, COL.wood); R(lx - 2.5, ly + 2, 0.5, 0.5, COL.wood);
+  return { lx, ly };
+}
+function terminal(t, g) {   // little CRT beside the critter with scrolling output
+  const x = g.bx - 8.5, y = g.gy - 6;
+  R(x, y, 7, 5.5, '#2b2b2b'); R(x + 0.5, y + 0.5, 6, 4, '#0d120d'); R(x + 2.5, g.gy - 0.5, 2, 0.5, '#2b2b2b');
+  const off = step(t, 260, 100);
+  for (let i = 0; i < 4; i++) {
+    const len = [3, 4.5, 2, 3.5, 5, 2.5][(off + i) % 6];
+    R(x + 1, y + 1 + i * 0.75, i === 3 ? 0.5 : len, 0.25, i === 3 ? '#cfc8c0' : COL.green);
+  }
+  if (step(t, 400, 2)) R(x + 1.75, y + 3.25, 0.5, 0.25, COL.green);   // cursor
+}
+function clipboard(t, g) {
+  const x = g.bx + g.W + 0.5, y = g.bt + 0.5, k = step(t, 650, 5);
+  R(x, y, 4, 5, COL.wood); R(x + 0.25, y + 0.5, 3.5, 4.25, COL.paper); R(x + 1.25, y - 0.25, 1.5, 0.75, COL.grey);
+  for (let i = 0; i < 3; i++) {
+    R(x + 0.5, y + 1 + i * 1.25, 0.75, 0.75, '#cfc8c0');
+    if (k > i) { R(x + 0.5, y + 1 + i * 1.25, 0.75, 0.75, COL.green); }
+    R(x + 1.75, y + 1.25 + i * 1.25, 1.5, 0.25, COL.ink);
+  }
+}
+function thoughtDots(t, g) {
+  const n = step(t, 350, 4), x = g.bx + g.W - 1, y = g.bt - 2.5;
+  R(x - 1.5, y + 1, 0.5, 0.5, '#6f6a64');
+  for (let i = 0; i < 3; i++) if (i < n) R(x + i * 1, y - (i === n - 1 ? 0.5 : 0), 0.5, 0.5, '#cfc8c0');
+}
+function puffs(t, g, n = 6) {
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2, ph = (t % 600) / 600;
+    G.globalAlpha = 1 - ph;
+    R(r2(g.cx + Math.cos(a) * (3 + ph * 5)), r2(g.bt + g.H / 2 + Math.sin(a) * (2 + ph * 3)), 1, 1, '#bdb6ae');
+    G.globalAlpha = 1;
+  }
+}
+function minis(t, g) {   // little helper critters for sub-agents
+  const c = lighten(BODY, 0.2);
+  for (const [i, side] of [[0, -1], [1, 1]]) {
+    const tt = t + i * 300, k = step(tt, 110, 4);
+    const hop = (tt % 1800) < 250 ? -1 : 0;
+    const x = g.cx + side * (9 + Math.sin(tt / 500) * 2);
+    drawChar(x, g.gy, { w: 5, h: 3.5, legLen: 1, color: c, dy: hop + (k % 2 ? -0.5 : 0), turn: Math.cos(tt / 500) * side > 0 ? 1 : -1,
+      armL: 'none', armR: 'none', lifts: k % 2 ? [0.5, 0, 0.5, 0] : [0, 0.5, 0, 0.5], shadow: false }, false);
+    if (step(tt, 900, 3) === 0) glyph('star', x - 0.75, g.gy - 7, COL.star);
+  }
+}
+
+// =====================================================================
+//  animations
+// =====================================================================
+const STAGE = { x: STW / 2 };
+const blinkAt = (t, period = 3400, at = 2200) => (t % period) > at && (t % period) < at + 130;
+const look = { x: 0, y: 0 };   // eye direction from mouse cursor
+
+const A = {
+  // --- core / idle ---
+  idle: { loop:true, track:true, pose: t => {
+    const b = step(t, 900, 2) * 0.5;
+    return { armLdy: b, armRdy: b, eyes: blinkAt(t) ? 'closed' : 'open' };
+  }},
+  blink: { dur:700, track:true, pose: t => ({ eyes: (t > 100 && t < 230) || (t > 380 && t < 510) ? 'closed' : 'open' }) },
+  look: { dur:2800, pose: t => {
+    if (t < 250) return {};
+    if (t < 1000) return { turn: -1 };
+    if (t < 1250) return {};
+    if (t < 2000) return { turn: 1 };
+    if (t < 2300) return { eyes: ['closed', 'open'] };
+    return {};
+  }},
+  scuttle: { dur:2000, pose: t => {
+    const k = step(t, 140, 4);
+    return { turn: [-1, 0, 1, 0][k], dx: [-0.5, 0, 0.5, 0][k], dy: k % 2 ? 0 : -0.5,
+             lifts: [[0.5,0,0.5,0],[0,0,0,0],[0,0.5,0,0.5],[0,0,0,0]][k],
+             legDx: [[-0.5,0,-0.5,0],[0,0,0,0],[0,0.5,0,0.5],[0,0,0,0]][k] };
+  }},
+  stretch: { dur:1800, pose: t => {
+    if (t < 300) return { w: 9, h: 5, legLen: 1.5, eyes: 'closed' };
+    if (t < 1200) return { w: 7, h: 7.5, armL: 'up', armR: 'up', eyes: 'closed', armLdy: -1, armRdy: -1 };
+    if (t < 1450) return { w: 9, h: 5, legLen: 1.5, eyes: 'happy' };
+    return { eyes: 'happy' };
+  }},
+  walk: {
+    init: run => { let tx; do { tx = 14 + Math.random() * (STW - 28); } while (Math.abs(tx - STAGE.x) < 5); run.target = tx; run.dir = Math.sign(tx - STAGE.x); },
+    update: (dt, run) => { STAGE.x += run.dir * dt * 0.007; if ((run.dir > 0 && STAGE.x >= run.target) || (run.dir < 0 && STAGE.x <= run.target)) { STAGE.x = run.target; return true; } },
+    pose: (t, run) => walkPose(t, run.dir),
+  },
+  home: {   // walk back to the middle before starting work
+    init: run => { run.dir = Math.sign(STW / 2 - STAGE.x) || 1; },
+    update: (dt, run) => { STAGE.x += run.dir * dt * 0.012; if ((run.dir > 0 && STAGE.x >= STW / 2) || (run.dir < 0 && STAGE.x <= STW / 2)) { STAGE.x = STW / 2; return true; } },
+    pose: (t, run) => walkPose(t * 1.5, run.dir),
+  },
+  jump: { dur:950, pose: t => jumpPose(t, 4) },
+  spin: { dur:1100, pose: t => {
+    const s = ['f','r','b','b','l','f','f','f','f','f','f'][step(t, 100, 11)];
+    const hop = t > 150 && t < 550 ? -1 : 0;
+    if (s === 'r') return { turn: 1, dy: hop };
+    if (s === 'l') return { turn: -1, dy: hop };
+    if (s === 'b') return { back: true, dy: hop };
+    return {};
+  }},
+
+  // --- emotions ---
+  hello: { dur:2200, pose: t => {
+    if (t < 400) { const p = t / 400; return { dy: -r2(6 * p * (1 - p)), eyes: 'wide', armL: 'high', armR: 'high' }; }
+    return { armR: step(t, 200, 2) ? 'up' : 'high', eyes: 'happy', mouth: 'smile', dx: 0 };
+  }},
+  cheer: { dur:1800, pose: t => {
+    const k = step(t, 220, 4);
+    if (k === 3) return { w: 9, h: 5, legLen: 1.5, armL: 'out', armR: 'out', eyes: 'happy' };
+    return { armL: 'up', armR: 'up', dy: k === 1 ? 0 : -1, lifts: k === 1 ? [0,0,0,0] : [0.5,0.5,0.5,0.5], eyes: 'happy' };
+  }},
+  wink: { dur:1300, pose: t => {
+    if (t < 150 || t > 1000) return {};
+    return { eyes: ['open', 'closed'], armR: 'high', dx: 0.5, fx: g => { if (t > 300) glyph('sparkle', g.bx + g.W + 2.5, g.bt - 2.5, COL.star); } };
+  }},
+  love: { dur:1800, pose: t => {
+    const s = step(t, 300, 4);
+    return { eyes: 'heart', blush: true, dx: [0, 0.5, 0, -0.5][s], armL: 'high', armR: 'high', armLdy: 1, armRdy: 1,
+      h: s % 2 ? 5.5 : 6, fx: g => floaters(t, g, 'heart', COL.heart, 1200, 3) };
+  }},
+  dance: { loop:true, pose: t => {
+    const k = step(t, 200, 4);
+    return { dx: [-1, 0, 1, 0][k], dy: [0, -1, 0, -1][k], turn: [-1, 0, 1, 0][k],
+      armL: ['up','side','side','high'][k], armR: ['side','high','up','side'][k], eyes: 'happy',
+      lifts: k % 2 ? [0.5,0.5,0.5,0.5] : [0,0,0,0], fx: g => floaters(t, g, 'note', '#cfc8c0', 1400, 2) };
+  }},
+  celebrate: { dur:2400, pose: t => {
+    const p = jumpPose(t % 1200, 3);
+    p.armL = 'up'; p.armR = 'up'; p.eyes = 'happy'; p.mouth = 'smile';
+    p.fx = g => confetti(t, g);
+    return p;
+  }},
+  surprised: { dur:1400, pose: t => {
+    const fx = g => { if (t > 100) glyph('!', g.cx - 0.25, g.bt - 4.5, COL.star, t < 220 ? 0.75 : 0.5); };
+    if (t < 100) return {};
+    if (t < 500) { const p = (t - 100) / 400; return { dy: -r2(8 * p * (1 - p)), armL: 'up', armR: 'up', eyes: 'wide', mouth: 'o', fx }; }
+    return { armL: 'high', armR: 'high', eyes: 'wide', mouth: 'o', dx: t < 900 ? [0.5, -0.5][step(t, 60, 2)] : 0, fx };
+  }},
+  sad: { dur:3200, pose: t => ({ legLen: 1.5, h: 5.5, armL: 'down', armR: 'down', eyes: blinkAt(t, 1600, 1200) ? 'closed' : 'sad', eyeDy: 0.5, fx: g => rainCloud(t, g) }) },
+  angry: { dur:2200, pose: t => ({ eyes: 'angry', color: '#E0603E', armLdy: step(t, 90, 2) * -0.5, armRdy: step(t + 45, 90, 2) * -0.5,
+    dx: [0, 0.5][step(t, 70, 2)], mouth: 'line', fx: g => steam(t, g) }) },
+  hurt: { dur:1500, pose: t => ({ eyes: 'x', armL: 'down', armR: 'down', dx: t < 600 ? [-0.5, 0.5][step(t, 60, 2)] : 0,
+    color: t < 120 ? COL.paper : undefined, h: t < 200 ? 5.5 : 6, fx: g => { if (t > 150) dizzyStars(t, g); } }) },
+  perk: { dur:650, pose: t => {   // "oh, a new message!"
+    if (t < 120) return { w: 9, h: 5, legLen: 1.5 };
+    if (t < 420) { const p = (t - 120) / 300; return { dy: -r2(5 * p * (1 - p)), w: 7.5, h: 6.5, eyes: 'wide', armL: 'high', armR: 'high', fx: g => glyph('!', g.cx - 0.25, g.bt - 4, COL.star) }; }
+    return { eyes: 'wide', fx: g => glyph('!', g.cx - 0.25, g.bt - 4, COL.star) };
+  }},
+  bye: { dur:2000, pose: t => ({ armL: step(t, 200, 2) ? 'up' : 'high', eyes: t > 1400 ? 'half' : 'happy' }) },
+
+  // --- work (what Claude is doing) ---
+  thinking: { loop:true,
+    update: (dt, run) => {   // a long think → starts pacing back and forth
+      if (run.t < 7000) return;
+      run.dir ||= STAGE.x > STW / 2 ? -1 : 1;
+      STAGE.x += run.dir * dt * 0.0035;
+      if (STAGE.x > STW / 2 + 6) run.dir = -1;
+      if (STAGE.x < STW / 2 - 6) run.dir = 1;
+    },
+    pose: (t, run) => {
+    if (t >= 7000) {
+      const p = walkPose(t * 0.6, run.dir || 1);
+      return { ...p, armR: run.dir > 0 ? 'chin' : 'side', armL: run.dir < 0 ? 'chin' : 'side', armLdy: 0, armRdy: 0, eyeDy: -0.5, fx: g => thoughtDots(t, g) };
+    }
+    const k = step(t, 1400, 4);
+    return { eyeDx: [0.5, 0.5, -0.5, 0.5][k], eyeDy: -0.5, eyes: blinkAt(t, 2800, 2000) ? 'closed' : 'open',
+      armR: 'chin', armRdy: 0, turn: 0, dx: [0, 0, 0, 0.5][k], fx: g => thoughtDots(t, g) };
+  }},
+  reading: { loop:true, pose: t => {
+    const line = t % 1200, ex = line < 900 ? r2(-0.5 + line / 900) : -0.5;
+    return { eyeDx: ex, eyeDy: 0.5, eyes: blinkAt(t, 3000, 2500) ? 'closed' : 'focus', armL: 'fwd', armR: 'fwd', armLdy: -0.5, armRdy: -0.5,
+      fx: g => book(t, g) };
+  }},
+  searching: { loop:true, pose: t => {
+    const k = step(t, 1600, 3);
+    return { turn: k === 2 ? 0 : 1, eyes: k === 1 && (t % 1600) < 500 ? 'wide' : 'open', armR: 'out', armRdy: -0.5,
+      dx: [0, 0.5, 0][k], dy: (t % 800) < 120 ? -0.5 : 0,
+      lifts: step(t, 200, 2) && k === 0 ? [0, 0.5, 0, 0.5] : [0, 0, 0, 0],
+      fx: g => { magnifier(t, g); if (k === 2) glyph('?', g.bx - 2, g.bt - 4 - step(t, 300, 2) * 0.5, '#cfc8c0'); } };
+  }},
+  typing: { loop:true, pose: t => {
+    const k = step(t, 110, 3);
+    return { eyeDy: 0.5, eyes: blinkAt(t, 3000, 1800) ? 'closed' : 'focus', armL: 'fwd', armR: 'fwd',
+      armLdy: k === 0 ? -0.5 : 0, armRdy: k === 2 ? -0.5 : 0, dy: (t % 2600) < 150 ? -0.5 : 0, fx: g => laptop(t, g) };
+  }},
+  terminal: { loop:true, pose: t => {
+    const k = step(t, 130, 4), pause = (t % 3000) > 2200;
+    return { turn: -1, eyeDy: 0.5, eyes: pause ? 'open' : 'focus', armL: pause ? 'side' : 'fwd', armLdy: pause ? 0 : [0, -0.5, 0, -0.5][k],
+      armR: pause ? 'chin' : 'side', legDx: [0, 0, 0, 0], fx: g => terminal(t, g) };
+  }},
+  planning: { loop:true, pose: t => {
+    const k = step(t, 650, 5);
+    return { armR: 'high', armRdy: 1, armL: 'fwd', armLdy: step(t, 120, 2) * -0.5, eyeDx: 0.5, eyeDy: 0.5,
+      eyes: k === 4 && (t % 650) < 300 ? 'happy' : 'focus', fx: g => clipboard(t, g) };
+  }},
+  delegate: { loop:true, pose: t => ({ armL: 'out', armR: 'out', armLdy: step(t, 300, 2) * -0.5, armRdy: step(t + 150, 300, 2) * -0.5,
+    eyes: 'happy', eyeDx: Math.sin(t / 500) > 0 ? 0.5 : -0.5, fx: g => minis(t, g) }) },
+  loading: { loop:true, pose: t => ({ eyeDy: -0.5, eyes: blinkAt(t, 2400, 1500) ? 'closed' : 'open', fx: g => spinner(t, g) }) },
+  tinker: { loop:true, pose: t => {
+    const k = step(t, 160, 4);
+    return { turn: 1, h: 5.5, legLen: 1.5, armL: 'none', armR: 'fwd', armRdy: [0, -0.5, 0, 0.5][k], eyeDy: 0.5,
+      legDx: [[0,0,0,0],[-0.5,0,0,0],[0,0,0,0],[0,-0.5,0,0]][k], fx: g => cable(t, g) };
+  }},
+  compact: { loop:true, pose: t => {
+    const f = t % 2000;
+    if (f < 700) { const p = f / 700; return { w: r2(8 + p * 3), h: r2(6 - p * 2.5), legLen: r2(2 - p), eyes: 'closed', armL: 'side', armR: 'side' }; }
+    if (f < 1000) return { w: 11, h: 3.5, legLen: 1, eyes: 'closed', dx: [-0.5, 0.5][step(t, 50, 2)] };
+    if (f < 1250) return { w: 7, h: 7, dy: -2, eyes: 'wide', armL: 'up', armR: 'up', fx: g => puffs(f - 1000, g) };
+    return { eyes: 'happy', fx: g => { if (f < 1600) puffs(f - 1000, g); } };
+  }},
+  attention: { loop:true, pose: t => {
+    const f = t % 1000, hop = f < 300 ? -r2(5 * (f / 300) * (1 - f / 300)) : 0;
+    return { dy: hop, eyes: 'wide', armR: step(t, 180, 2) ? 'up' : 'high', armL: 'high',
+      fx: g => { glyph('!', g.cx - 0.25, g.bt - 4.5 + (f < 300 ? -0.5 : 0), COL.star, 0.6); } };
+  }},
+  sleep: { loop:true, pose: t => ({ h: step(t, 900, 2) ? 5.5 : 5, w: 9, legLen: 1, armL: 'side', armR: 'side', armLdy: 1, armRdy: 1, eyes: 'closed', fx: g => zzz(t, g) }) },
+
+  // --- being handled by the mouse ---
+  held: { loop:true, pose: t => {
+    const k = step(t, 180, 4);
+    return { dy: -2.5, legLen: 2.5, armL: 'up', armR: 'up', eyes: 'wide', mouth: 'o', dx: [0, 0.5, 0, -0.5][k],
+      lifts: [[0,0.5,0,0.5],[0,0,0,0],[0.5,0,0.5,0],[0,0,0,0]][k], shadow: true };
+  }},
+  drop: { dur:450, pose: t => t < 220 ? { w: 9.5, h: 4.5, legLen: 1, armL: 'out', armR: 'out', eyes: 'closed' } : { eyes: 'happy' } },
+};
+
+function walkPose(t, dir) {
+  const k = step(t, 120, 4);
+  return { turn: dir, dy: k % 2 ? -0.5 : 0,
+    lifts: [[0.5,0,0.5,0],[0,0,0,0],[0,0.5,0,0.5],[0,0,0,0]][k],
+    legDx: [[0.5*dir,0,0.5*dir,0],[0,0,0,0],[0,0.5*dir,0,0.5*dir],[0,0,0,0]][k],
+    armLdy: k === 0 ? -0.5 : 0, armRdy: k === 2 ? -0.5 : 0 };
+}
+function jumpPose(t, height) {
+  if (t < 150) return { w: 9, h: 5, legLen: 1.5 };
+  if (t < 650) {
+    const p = (t - 150) / 500, up = r2(4 * height * p * (1 - p));
+    return { dy: -up, w: p < 0.3 ? 7 : 8, h: p < 0.3 ? 6.5 : 6, armL: p < 0.5 ? 'high' : 'up', armR: p < 0.5 ? 'high' : 'up', lifts: [0.5,0.5,0.5,0.5] };
+  }
+  if (t < 800) return { w: 9, h: 5, legLen: 1.5, armL: 'out', armR: 'out' };
+  return {};
+}
+
+// =====================================================================
+//  LIFE: what the critter does on its own when Claude isn't busy
+// =====================================================================
+const sideOf = () => STAGE.x < STW / 2 ? 1 : -1;                 // face the side with more room
+const fadeA = (t, d, fin = 250, fout = 600) => clamp(Math.min(t / fin, (d - t) / fout), 0, 1);
+function alpha(a, fn) { G.globalAlpha = clamp(a, 0, 1); fn(); G.globalAlpha = 1; }
+const near = (s, type, dy = 0) => s > 0 ? { armR: type, armRdy: dy } : { armL: type, armLdy: dy };
+const lerp = (a, b, p) => a + (b - a) * p;
+const ease = p => p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+
+// ---------- props ----------
+function plant(x, gy, growth, bloom) {
+  R(x - 1.5, gy - 2, 3, 2, '#a0522d'); R(x - 1.75, gy - 2.5, 3.5, 0.5, '#b8693e');
+  const h = r2(0.5 + growth * 3), top = gy - 2.5 - h;
+  R(x - 0.25, top, 0.5, h, COL.green);
+  if (growth > 0.3) { R(x - 1.25, top + h * 0.5, 1, 0.5, COL.green); }
+  if (growth > 0.6) { R(x + 0.25, top + h * 0.25, 1, 0.5, COL.green); }
+  if (bloom > 0) {
+    const s = bloom >= 1 ? 1 : 0.5;
+    R(x - 0.75 * s - 0.25, top - 1.25 * s, 1.5 * s + 0.5, 1.5 * s, COL.heart);
+    R(x - 0.25, top - 0.75 * s, 0.5, 0.5, COL.star);
+  }
+}
+function wateringCan(x, y, s, pouring) {   // returns spout tip
+  const c = '#5DA9E9', d = '#3f86c4';
+  R(x, y, 2, 1.5, c); R(x, y + 1.25, 2, 0.25, d);
+  R(s > 0 ? x - 0.5 : x + 2, y + 0.25, 0.5, 1, d);                       // handle (back)
+  const sx = s > 0 ? x + 2 : x - 1, tipX = s > 0 ? x + 3 : x - 1.5, tipY = y + (pouring ? 0.75 : -0.25);
+  R(sx, y + 0.25 + (pouring ? 0.25 : 0), 1, 0.5, c); R(tipX, tipY, 0.5, 0.5, c);
+  return { x: tipX + 0.125, y: tipY + 0.5 };
+}
+function cookie(x, y, bites) {
+  if (bites >= 3) return;
+  const c = '#f0cf8a', chip = '#6b4426';
+  const shapes = [[[0, 0, 2, 2]], [[0, 0, 1.25, 2], [1.25, 0.75, 0.75, 1.25]], [[0, 0.5, 1.25, 1.5]]][bites];
+  shapes.forEach(([a, b, w, h]) => R(x + a, y + b, w, h, c));
+  if (bites < 2) R(x + 0.5, y + 0.5, 0.25, 0.25, chip);
+  R(x + 0.25, y + 1.5, 0.25, 0.25, chip);
+  if (bites === 0) R(x + 1.25, y + 1, 0.25, 0.25, chip);
+}
+function mug(x, y, s, steam, t) {
+  R(x, y, 1.5, 1.75, COL.paper); R(x + 0.25, y + 0.25, 1, 0.25, '#7a4a2a');
+  R(s > 0 ? x + 1.5 : x - 0.5, y + 0.5, 0.5, 0.75, COL.paper);
+  if (steam) for (let i = 0; i < 2; i++) {
+    const ph = ((t / 900) + i / 2) % 1;
+    alpha(0.7 * (1 - ph), () => R(r2(x + 0.25 + i * 0.75 + Math.sin(ph * 6) * 0.25), r2(y - 0.5 - ph * 2.5), 0.25, 0.5, '#cfc8c0'));
+  }
+}
+function butterflyAt(x, y, t) {
+  const open = step(t, 110, 2) === 0, a = '#F2C14E', b = '#E8456B';
+  if (open) { R(x - 1, y - 0.5, 0.75, 0.75, a); R(x + 0.5, y - 0.5, 0.75, 0.75, a); R(x - 0.75, y + 0.25, 0.5, 0.5, b); R(x + 0.5, y + 0.25, 0.5, 0.5, b); }
+  else { R(x - 0.5, y - 0.75, 0.5, 1, a); R(x + 0.25, y - 0.75, 0.5, 1, a); }
+  R(x, y - 0.5, 0.25, 1.25, '#3d3d3d');
+}
+function ball(x, y) { R(x, y, 1.5, 1.5, COL.heart); R(x + 0.25, y + 0.25, 0.5, 0.5, '#f4a3b5'); R(x, y + 0.75, 1.5, 0.25, '#b8324f'); }
+const BLOCK_COLS = ['#5DA9E9', '#7BC67E', '#F2C14E'];
+function block(x, y, i) { R(x, y, 2, 2, BLOCK_COLS[i]); R(x, y, 2, 0.25, '#ffffff55'); R(x + 0.75, y + 0.75, 0.5, 0.5, '#00000022'); }
+function easel(x, gy) {
+  R(x - 2, gy - 4, 0.5, 4, COL.wood); R(x + 1.5, gy - 4, 0.5, 4, COL.wood); R(x - 0.25, gy - 3.5, 0.5, 3.5, '#6b4a33');
+  R(x - 3, gy - 8.5, 6, 5, COL.wood); R(x - 2.5, gy - 8, 5, 4, COL.paper);
+}
+const PAINTING = [   // canvas-relative strokes, painted one by one
+  [0, 0, 2.5, 2, '#7FB2E5'], [2.5, 0, 2.5, 2, '#7FB2E5'], [3.25, 0.25, 1.25, 1.25, COL.star], [0, 2, 5, 0.5, '#7FB2E5'],
+  [0, 2.5, 3, 1.5, COL.green], [3, 2.25, 2, 1.75, '#5ea862'], [1, 2, 0.5, 0.5, COL.heart], [1.75, 2.25, 0.5, 0.5, COL.paper],
+];
+function bubbleRing(x, y, sz = 1) {
+  alpha(0.75, () => { R(x, y, sz, 0.25, '#cfe6ff'); R(x, y + sz - 0.25, sz, 0.25, '#cfe6ff'); R(x, y, 0.25, sz, '#cfe6ff'); R(x + sz - 0.25, y, 0.25, sz, '#cfe6ff'); });
+  R(x + 0.25, y + 0.25, 0.25, 0.25, '#ffffff');
+}
+function broom(hx, hy, s, gy, t) {
+  const sway = Math.sin(t / 180) * 0.75, endX = hx + s * 2.5 + sway;
+  for (let i = 0; i < 5; i++) R(r2(lerp(hx, endX, i / 5)), hy + i * ((gy - 1 - hy) / 5), 0.5, (gy - 1 - hy) / 5 + 0.25, COL.wood);
+  R(r2(endX - 1), gy - 1.25, 2, 1.25, '#c9a25a'); R(r2(endX - 1), gy - 0.25, 2, 0.25, '#a8853f');
+  for (let i = 0; i < 3; i++) {
+    const ph = ((t / 600) + i / 3) % 1;
+    alpha(0.6 * (1 - ph), () => R(r2(endX - s * (1 + ph * 3)), r2(gy - 0.5 - ph * 1.5), 0.5, 0.5, '#bdb6ae'));
+  }
+}
+function nightSky(t, extra) {
+  const rnd = rng(11);
+  for (let i = 0; i < 14; i++) {
+    const x = r2(2 + rnd() * (STW - 4)), y = r2(1 + rnd() * 12), ph = (t / 1000 + rnd()) % 1;
+    alpha(0.35 + 0.65 * Math.abs(Math.sin(ph * Math.PI)), () => R(x, y, 0.5, 0.5, i % 4 ? '#f4efe9' : COL.star));
+  }
+  const m = '#f4efe9';   // crescent moon
+  R(STW - 8, 2.5, 0.75, 2, m); R(STW - 7.5, 1.75, 1, 0.75, m); R(STW - 7.5, 4.25, 1, 0.75, m); R(STW - 6.5, 1.5, 0.75, 0.5, m); R(STW - 6.5, 5, 0.75, 0.5, m);
+  if (extra) extra();
+}
+
+// ---------- scenes ----------
+const LIFE = {
+  water: { dur: 9500, init: run => { run.s = sideOf(); run.px = STAGE.x + run.s * 9.5; },
+    pose: (t, run) => {
+      const s = run.s, pour = t > 900 && t < 4200, bloom = t > 4300, sit = t > 5400;
+      return { turn: sit ? 0 : s, ...near(s, t < 4600 ? 'out' : 'side', pour ? 0.5 : 0),
+        eyes: bloom ? 'happy' : blinkAt(t, 2500, 1600) ? 'closed' : 'open', eyeDx: sit ? s * 0.5 : 0,
+        dy: t > 4400 && t < 4800 ? -1 : 0, legLen: sit ? 1.25 : 2, h: sit ? 5.5 : 6,
+        fx: g => alpha(fadeA(t, 9500, 300, 700), () => {
+          plant(run.px, g.gy, clamp((t - 1100) / 3000, 0, 1) * 0.85 + 0.15, bloom ? clamp((t - 4300) / 300, 0.5, 1) : 0);
+          if (t < 4600) {
+            const cx = s > 0 ? g.bx + g.W + 2.5 : g.bx - 4.5, tip = wateringCan(cx, g.bt + 1.5, s, pour);
+            if (pour) for (let i = 0; i < 3; i++) { const ph = ((t / 380) + i / 3) % 1; R(r2(tip.x), r2(tip.y + ph * (g.gy - 3 - tip.y)), 0.25, 0.5, COL.water); }
+          }
+          if (t > 4300 && t < 5300) glyph('sparkle', run.px - 1.25, g.gy - 10, COL.star);
+          if (sit && t < 8500) floaters(t, { cx: run.px - 0.5, bt: g.gy - 6 }, 'heart', COL.heart, 1800, 1);
+        }) };
+    }, onDone: () => { needs.fun += 0.15; } },
+
+  snack: { dur: 6800, init: run => { run.s = sideOf(); },
+    pose: (t, run) => {
+      const bites = [1500, 2700, 3900].filter(b => t > b + 150).length, chomp = [1500, 2700, 3900].some(b => t > b && t < b + 300);
+      const done = t > 4500;
+      return { armL: done ? (step(t, 200, 2) ? 'up' : 'high') : 'high', armR: done ? (step(t, 200, 2) ? 'high' : 'up') : 'high', armLdy: done ? 0 : 1.5, armRdy: done ? 0 : 1.5,
+        eyes: chomp || done ? 'happy' : 'open', mouth: chomp ? 'o' : done ? 'smile' : undefined, eyeDy: done ? 0 : 0.5,
+        dy: chomp && step(t, 100, 2) ? -0.5 : done ? -step(t, 200, 2) * 0.5 : 0, dx: done ? [0, 0.5, 0, -0.5][step(t, 200, 4)] : 0,
+        fx: g => {
+          if (!done) alpha(fadeA(t, 6800, 300, 300), () => cookie(g.cx - 1, g.bt + 3.25, bites));
+          [1500, 2700, 3900].forEach(b => { const a = t - b; if (a > 0 && a < 600) for (let i = 0; i < 3; i++) R(r2(g.cx - 1 + i * 0.75), r2(g.bt + 5 + a * 0.006 * (1 + i * 0.3)), 0.25, 0.25, '#f0cf8a'); });
+          if (done) floaters(t, g, 'heart', COL.heart, 1200, 2);
+        } };
+    }, onDone: () => { needs.hunger -= 0.6; needs.fun += 0.05; } },
+
+  coffee: { dur: 7600, init: run => { run.s = sideOf(); },
+    pose: (t, run) => {
+      const s = run.s, sip = (t > 1500 && t < 2400) || (t > 4000 && t < 4900), after = (t > 2400 && t < 3200) || (t > 4900 && t < 5800);
+      return { ...near(s, sip ? 'high' : 'fwd', sip ? 0.5 : 0), eyes: sip ? 'closed' : after ? 'happy' : blinkAt(t, 2600, 2000) ? 'closed' : 'half',
+        eyeDx: sip ? s * 0.5 : 0, h: after ? 6.5 : 6, w: after ? 7.5 : 8,
+        fx: g => alpha(fadeA(t, 7600, 250, 400), () => {
+          const mx = sip ? (s > 0 ? g.bx + g.W - 0.5 : g.bx - 1) : (s > 0 ? g.bx + g.W + 0.25 : g.bx - 1.75), my = sip ? g.bt + 0.75 : g.bt + 3;
+          mug(mx, my, s, !sip, t);
+          if (after) glyph('sparkle', g.cx - 1.25, g.bt - 4, '#cfc8c0');
+        }) };
+    }, onDone: () => { needs.energy += 0.25; } },
+
+  butterfly: { dur: 11000,
+    init: run => { run.bx = clamp(STAGE.x + sideOf() * 10, 10, STW - 10); run.by = GROUND - 9; run.dir = 1; },
+    update: (dt, run) => {
+      const t = run.t;
+      if (t < 7000) { run.bx = clamp(STW / 2 + Math.sin(t / 1100) * 16 + Math.sin(t / 370) * 2, 10, STW - 10); run.by = GROUND - 9 + Math.sin(t / 330) * 1.5; }
+      else { run.bx += 0.006 * dt * (run.bx > STW / 2 ? 1 : -1); run.by -= 0.005 * dt; }
+      if (t < 6500 && Math.abs(run.bx - STAGE.x) > 2) { run.dir = Math.sign(run.bx - STAGE.x); STAGE.x = clamp(STAGE.x + run.dir * dt * 0.0065, 12, STW - 12); run.walking = true; }
+      else run.walking = false;
+    },
+    pose: (t, run) => {
+      const fx = g => alpha(fadeA(t, 11000, 600, 600), () => butterflyAt(run.bx, run.by, t));
+      if (t > 6500 && t < 7450) return { ...jumpPose(t - 6500, 5), armL: 'up', armR: 'up', eyes: 'wide', fx };
+      if (t >= 7450 && t < 8600) return { eyes: 'open', eyeDy: -0.5, turn: 0, fx: g => { fx(g); glyph('?', g.cx - 1, g.bt - 4.5, '#cfc8c0'); } };
+      if (t >= 8600) return { armR: step(t, 220, 2) ? 'up' : 'high', eyes: 'happy', eyeDy: -0.5, fx };
+      const p = run.walking ? walkPose(t, run.dir) : { turn: run.dir };
+      return { ...p, eyes: 'open', eyeDy: -0.5, fx };
+    }, onDone: () => { needs.fun += 0.35; } },
+
+  ball: { dur: 12500,
+    init: run => { const s = sideOf(); run.ball = { x: clamp(STAGE.x + s * 14, 5, STW - 6), y: GROUND - 1.5, vx: -s * 0.01, vy: 0 }; run.nextKick = 600; run.kickAt = -9999; run.dir = s; },
+    update: (dt, run) => {
+      const b = run.ball, t = run.t;
+      b.vy += 0.00005 * dt; b.y += b.vy * dt; b.x += b.vx * dt;
+      if (b.y >= GROUND - 1.5) { b.y = GROUND - 1.5; b.vy = Math.abs(b.vy) > 0.004 ? -b.vy * 0.45 : 0; b.vx *= 1 - 0.0006 * dt; }
+      if (b.x < 2) { b.x = 2; b.vx = Math.abs(b.vx) * 0.8; }
+      if (b.x > STW - 3.5) { b.x = STW - 3.5; b.vx = -Math.abs(b.vx) * 0.8; }
+      const bc = b.x + 0.75, d = bc - STAGE.x;
+      run.dir = Math.sign(d) || run.dir;
+      if (t < 9500 && t > run.nextKick && Math.abs(d) < 5.5 && b.y > GROUND - 3) {
+        b.vx = run.dir * (0.018 + Math.random() * 0.008); b.vy = -0.018 - Math.random() * 0.01; run.kickAt = t; run.nextKick = t + 900;
+      }
+      run.walking = t < 9500 && Math.abs(b.vx) < 0.004 && Math.abs(d) > 5 && t - run.kickAt > 500;
+      if (run.walking) STAGE.x = clamp(STAGE.x + run.dir * dt * 0.009, 12, STW - 12);
+    },
+    pose: (t, run) => {
+      const fx = g => alpha(fadeA(t, 12500, 200, 800), () => { R(r2(run.ball.x), GROUND, 1.5, 0.5, '#00000044'); ball(r2(run.ball.x), r2(run.ball.y)); });
+      const k = t - run.kickAt, d = run.dir;
+      if (k < 260) return { turn: d, dx: d * 0.5, lifts: d > 0 ? [0, 0, 0, 1] : [1, 0, 0, 0], legDx: d > 0 ? [0, 0, 0, 0.5] : [-0.5, 0, 0, 0], eyes: 'happy', fx };
+      if (run.walking) return { ...walkPose(t, d), fx };
+      return { turn: d, eyes: t > 9500 ? 'happy' : 'open', eyeDy: run.ball.y < GROUND - 4 ? -0.5 : 0, fx };
+    }, onDone: () => { needs.fun += 0.4; needs.energy -= 0.05; } },
+
+  blocks: { dur: 11000, init: run => { run.s = sideOf(); run.tx = STAGE.x + run.s * 7; },
+    pose: (t, run) => {
+      const s = run.s, T = [1000, 2400, 3800];
+      const fx = g => alpha(fadeA(t, 11000, 200, 700), () => {
+        const placed = T.filter(x => t >= x).length;
+        if (t < 6400) {
+          const wob = t > 5000 ? Math.sin((t - 5000) / 70) * Math.min(1, (t - 5000) / 1200) : 0;
+          for (let i = 0; i < placed; i++) block(r2(run.tx - 1 + wob * i * 0.6), g.gy - 2 * (i + 1), i);
+          const next = T.findIndex(x => t < x);
+          if (next >= 0 && t > T[next] - 900) {
+            const hand = t < T[next] - 300;
+            block(hand ? (s > 0 ? g.bx + g.W - 1 : g.bx - 1) : run.tx - 1, hand ? g.bt - 3 : g.gy - 2 * (next + 1) - 0.5, next);
+          }
+        } else {
+          const p = ease(clamp((t - 6400) / 700, 0, 1));
+          for (let i = 0; i < 3; i++) {
+            const x0 = run.tx - 1, y0 = g.gy - 2 * (i + 1), x1 = run.tx - 1 + s * (i * 2.5 + 1.5), y1 = g.gy - 2;
+            block(r2(lerp(x0, x1, p)), r2(lerp(y0, y1, p) - Math.sin(p * Math.PI) * (i + 1)), i);
+          }
+        }
+      });
+      if (t < 4400) {
+        const next = T.findIndex(x => t < x), hand = next >= 0 && t > T[next] - 900 && t < T[next] - 300;
+        return { turn: s, ...near(s, hand ? 'up' : next >= 0 && t >= T[next] - 300 ? 'out' : 'side'), eyes: 'open', eyeDy: hand ? -0.5 : 0, fx };
+      }
+      if (t < 5000) return { turn: s, eyes: 'happy', armL: 'up', armR: 'up', fx };
+      if (t < 6400) return { turn: s, eyes: 'wide', armL: 'high', armR: 'high', dx: step(t, 90, 2) * 0.5 * s, fx };
+      if (t < 7300) { const p = (t - 6400) / 900; return { turn: s, eyes: 'wide', mouth: 'o', armL: 'up', armR: 'up', dy: -r2(5 * p * (1 - p)), fx }; }
+      return { eyes: 'happy', mouth: 'smile', dy: t < 9800 ? -step(t, 150, 2) * 0.5 : 0, fx: g => { fx(g); if (t < 9800) floaters(t, g, 'note', '#cfc8c0', 1000, 2); } };
+    }, onDone: () => { needs.fun += 0.3; } },
+
+  paint: { dur: 11500, init: run => { run.s = sideOf(); run.ex = STAGE.x + run.s * 9; },
+    pose: (t, run) => {
+      const s = run.s, n = clamp(Math.floor((t - 1000) / 800) + 1, 0, PAINTING.length), admire = t > 8000;
+      const fx = g => alpha(fadeA(t, 11500, 300, 700), () => {
+        easel(run.ex, g.gy);
+        for (let i = 0; i < n; i++) { const [a, b, w, h, c] = PAINTING[i]; R(run.ex - 2.5 + a, g.gy - 8 + b, w, h, c); }
+        if (!admire) {   // brush in hand, tip dipped in the current colour
+          const hx = s > 0 ? g.bx + g.W + 2.5 : g.bx - 3, hy = g.bt + 1.5 + (step(t, 160, 2) ? -0.5 : 0);
+          R(hx, hy, s * 1.5, 0.5, COL.wood); R(hx + s * 1.5 - (s < 0 ? 0.5 : 0), hy, 0.5, 0.5, PAINTING[Math.min(n, PAINTING.length - 1)][4]);
+        } else if (t < 9500) glyph('sparkle', run.ex - 1.25, g.gy - 11.5, COL.star);
+      });
+      if (admire) return { turn: s, dx: -s * 1.5, eyes: 'happy', mouth: 'smile', armL: 'high', armR: 'high', fx };
+      return { turn: s, ...near(s, 'out', step(t, 160, 2) ? -0.5 : 0), eyes: blinkAt(t, 2600, 2000) ? 'closed' : 'focus', fx };
+    }, onDone: () => { needs.fun += 0.25; } },
+
+  bubbles: { dur: 8500, init: run => { run.s = sideOf(); },
+    pose: (t, run) => {
+      const s = run.s, blowing = t > 700 && t < 5600 && (t % 1000) < 500;
+      const fx = g => {
+        const wx = s > 0 ? g.bx + g.W + 1 : g.bx - 1.5, wy = g.bt - 2.5;
+        if (t < 6200) alpha(fadeA(t, 6200, 200, 300), () => { R(wx + 0.25, wy + 1, 0.25, 2, COL.grey); bubbleRing(wx - 0.25, wy, 1.25); });
+        for (let k = 0; k < 10; k++) {
+          const born = 800 + k * 500, age = t - born, life = 1700 + (k * 397) % 900;
+          if (age < 0 || age > life + 200) continue;
+          const x = r2(wx + s * (0.5 + age * 0.0018) + Math.sin(age / 260 + k) * 0.6), y = r2(wy - 0.5 - age * 0.0035);
+          if (age < life) bubbleRing(x, y, k % 3 === 0 ? 1.5 : 1);
+          else [[-0.5, 0], [0.5, 0], [0, -0.5], [0, 0.5]].forEach(([a, b]) => R(x + 0.25 + a, y + 0.25 + b, 0.25, 0.25, '#cfe6ff'));
+        }
+      };
+      return { turn: 0, ...near(s, 'up'), mouth: blowing ? 'o' : undefined, eyes: blowing ? 'closed' : 'happy', eyeDy: -0.5, eyeDx: s * 0.5, fx };
+    }, onDone: () => { needs.fun += 0.3; } },
+
+  juggle: { dur: 7800,
+    pose: t => {
+      const bonk = t > 6000, P = 960, cols = [COL.star, '#5DA9E9', COL.heart];
+      const fx = g => {
+        const hy = g.bt + 1, lx = g.cx - 4, rx = g.cx + 3;
+        for (let i = 0; i < 3; i++) {
+          let x, y;
+          if (!bonk) {
+            const ph = ((t / P) + i / 3) % 1;
+            if (ph < 0.6) { const p = ph / 0.6; x = lerp(lx, rx, p); y = hy - 7 * 4 * p * (1 - p); }
+            else { const p = (ph - 0.6) / 0.4; x = lerp(rx, lx, p); y = hy + Math.sin(p * Math.PI) * 0.5; }
+          } else {
+            const p = clamp((t - 6000 - i * 120) / 500, 0, 1);
+            if (i === 0) { x = g.cx - 0.5; y = lerp(hy - 8, g.bt - 1, p); if (p >= 1) { x = g.cx + 3 + (t - 6500) * 0.004; y = g.gy - 1; } }
+            else { x = i === 1 ? lx - p * 2 : rx + p * 2; y = lerp(hy, g.gy - 1, p); }
+          }
+          R(r2(x), r2(y), 1, 1, cols[i]);
+        }
+        if (bonk && t > 6450 && t < 7000) dizzyStars(t, g);
+      };
+      if (!bonk) { const k = step(t, P / 6, 2); return { armL: k ? 'high' : 'side', armR: k ? 'side' : 'high', eyes: 'open', eyeDy: -0.5, fx }; }
+      if (t < 6450) return { eyes: 'wide', eyeDy: -0.5, armL: 'high', armR: 'high', fx };
+      if (t < 7000) return { eyes: 'x', h: 5.5, fx };
+      return { eyes: 'happy', mouth: 'smile', dy: -step(t, 140, 2) * 0.5, fx };
+    }, onDone: () => { needs.fun += 0.3; } },
+
+  stargaze: { dur: 14000, night: true,
+    pose: t => {
+      const shoot = t > 6000 && t < 6900, wow = t > 6900 && t < 8600;
+      return { legLen: 1, h: 5.5, w: 8.5, eyeDy: -0.5, eyeDx: shoot ? r2(lerp(-0.5, 0.5, (t - 6000) / 900)) : 0,
+        eyes: wow ? 'wide' : blinkAt(t, 3800, 3000) ? 'closed' : 'open', mouth: wow ? 'o' : undefined,
+        fx: g => alpha(fadeA(t, 14000, 1200, 1200), () => nightSky(t, () => {
+          if (shoot) { const p = (t - 6000) / 900, x = lerp(8, STW - 14, p), y = lerp(3, 9, p); for (let i = 0; i < 5; i++) alpha(1 - i / 5, () => R(r2(x - i * 1.2), r2(y - i * 0.4), 0.75, 0.5, '#fff6d8')); }
+          if (wow) glyph('sparkle', g.cx + 3, g.bt - 4, COL.star);
+        })) };
+    } },
+
+  yawn: { dur: 2800,
+    pose: t => {
+      if (t < 300) return {};
+      if (t < 1600) return { h: 6.5, w: 7.5, eyes: 'closed', mouth: 'yawn', armL: 'up', armR: 'up', armLdy: -0.5, armRdy: -0.5 };
+      return { eyes: 'half', h: 5.75, armL: 'down', armR: 'down' };
+    },
+    onDone: () => { if (needs.energy < 0.25) goNap(); } },
+
+  sweep: { dur: 8500, init: run => { run.s = sideOf(); },
+    update: (dt, run) => { if (run.t > 600 && run.t < 7600) STAGE.x = clamp(STAGE.x + run.s * dt * 0.0016, 12, STW - 12); },
+    pose: (t, run) => {
+      const s = run.s;
+      return { ...walkPose(t * 0.45, s), ...near(s, 'fwd', 0), eyes: blinkAt(t, 3000, 2200) ? 'closed' : 'focus', eyeDy: 0.5,
+        fx: g => alpha(fadeA(t, 8500, 300, 500), () => broom(s > 0 ? g.bx + g.W + 0.5 : g.bx - 1, g.bt + 2.5, s, g.gy, t)) };
+    }, onDone: () => { needs.energy -= 0.03; } },
+
+  exercise: { dur: 7200,
+    pose: t => {
+      if (t > 6000) return { eyes: 'happy', h: 5.75, fx: g => { const p = (t - 6000) / 1200; R(g.bx + g.W - 0.5, r2(g.bt - 0.5 + p * 3), 0.5, 0.75, COL.water); } };
+      const k = step(t, 320, 2);
+      return k ? { armL: 'up', armR: 'up', legDx: [-1, -0.5, 0.5, 1], dy: -1, eyes: 'closed', lifts: [0.5, 0.5, 0.5, 0.5] }
+               : { armL: 'out', armR: 'out', eyes: 'focus' };
+    }, onDone: () => { needs.energy -= 0.08; needs.fun += 0.15; } },
+
+  fishing: { dur: 9000, init: run => { run.s = sideOf(); },
+    pose: (t, run) => {
+      const s = run.s, bite = t > 5200 && t < 5700, reel = t >= 5700;
+      return { turn: s, legLen: 1.25, h: 5.5, ...near(s, reel ? 'up' : 'high', reel ? 0 : step(t, 700, 2) * 0.5),
+        eyes: bite ? 'wide' : reel ? 'happy' : blinkAt(t, 2600, 1800) ? 'closed' : 'half', dy: reel && t < 6000 ? -1 : 0,
+        fx: g => alpha(fadeA(t, 9000, 300, 600), () => {
+          const ax = s > 0 ? g.bx + g.W + 1 : g.bx - 1.5, ay = reel ? g.bt - 2 : g.bt + step(t, 700, 2) * 0.5;
+          const top = ay - 3, tip = ax + s * 3.5;
+          R(ax, top, 0.5, 3, COL.grey); R(s > 0 ? ax : tip, top, 3.5, 0.5, COL.grey);
+          R(tip - 2.5, g.gy + 0.25, 5.5, 0.25, '#2f4a63');
+          if (!reel) {
+            const bob = bite ? 1 : step(t, 500, 2) * 0.5, end = g.gy - 1 + bob;
+            R(tip, top + 0.5, 0.25, end - top - 0.5, '#6a6a6a'); R(tip - 0.25, end, 0.75, 0.75, '#D94A3D');
+            if (bite) glyph('!', g.cx - 0.25, g.bt - 4, COL.star);
+          } else {
+            const p = Math.min(1, (t - 5700) / 700), fx2 = tip - s * p * 4, fy = g.gy - 1 - Math.sin(p * Math.PI) * 6 - p * 2;
+            R(r2(fx2), r2(fy), 1.5, 0.75, COL.fish); R(r2(fx2) + (s > 0 ? 1.5 : -0.5), r2(fy) - 0.25, 0.5, 1.25, COL.fish);
+            if (p >= 1) glyph('sparkle', fx2 - 2, fy - 2.5, COL.star);
+          }
+        }) };
+    }, onDone: () => { needs.fun += 0.2; needs.hunger -= 0.15; } },
+
+  readBook: { dur: 10000,
+    pose: t => ({ ...A.reading.pose(t), legLen: 1.25, h: 5.5, eyes: (t % 4000) > 3500 ? 'happy' : blinkAt(t, 3000, 2500) ? 'closed' : 'focus',
+      fx: g => alpha(fadeA(t, 10000, 300, 500), () => book(t, g)) }),
+    onDone: () => { needs.fun += 0.15; } },
+
+  // held while asleep: limp and snoozing; shaking wakes it up groggy
+  heldAsleep: { loop: true, pose: t => ({ dy: -2.5, legLen: 2.5, armL: 'down', armR: 'down', eyes: 'closed', dx: r2(Math.sin(t / 500) * 0.5), h: 5.75, fx: g => zzz(t, g) }) },
+  dropAsleep: { dur: 500, pose: t => ({ w: t < 200 ? 9 : 8.5, h: t < 200 ? 5 : 5.5, legLen: 1, eyes: 'closed' }) },
+  groggy: { dur: 2600, pose: t => ({ eyes: t < 1600 ? ['half', 'closed'] : 'half', dx: r2(Math.sin(t / 220) * 0.75), h: 5.75, armL: 'down', armR: 'down',
+    fx: g => { if (t < 1800) dizzyStars(t, g); if (t > 1800) glyph('?', g.cx - 1, g.bt - 4.5, '#cfc8c0'); } }) },
+
+  // chat
+  talking: { loop: true, pose: t => {
+    const m = ['o', 'line', undefined, 'o', 'smile'][step(t, 130, 5)];
+    return { mouth: m, eyes: blinkAt(t, 2800, 2200) ? 'closed' : 'open', armR: step(t, 700, 3) === 1 ? 'high' : 'side', armL: step(t, 900, 3) === 2 ? 'high' : 'side', dy: step(t, 520, 4) === 0 ? -0.5 : 0 };
+  }},
+  listening: { loop: true, pose: t => ({ armL: 'chin', eyes: blinkAt(t, 3000, 2500) ? 'closed' : 'wide', eyeDx: -0.5, turn: 0,
+    fx: g => { for (let i = 0; i < 3; i++) alpha(0.35 + 0.65 * ((step(t, 200, 3) + i) % 3 === 0 ? 1 : 0.3), () => R(g.bx - 2.5 - i, g.bt + 1.5 - i * 0.5, 0.5, 1.5 + i, COL.water)); } }) },
+};
+// ---------- Claude is controlling the PC (computer use) ----------
+let remoteVariant = 'click';
+function miniMouse(x, y, t, press) {
+  R(x, y, 1.5, 2, '#d9d2c9'); R(x, y, 1.5, 0.25, '#f4efe9'); R(x + 0.625, y, 0.25, 0.75, '#8c8c8c');
+  if (press) { R(x, y, 0.625, 0.75, BODY); }
+  R(x + 0.5, y - 0.75, 0.5, 0.75, '#6a6a6a');                                    // cable stub
+}
+function miniKeyboard(x, y, t) {
+  R(x, y, 7, 1.25, '#3c3c3c'); R(x, y + 1.25, 7, 0.25, '#2a2a2a');
+  const k = step(t, 110, 12);
+  for (let i = 0; i < 6; i++) R(x + 0.5 + i * 1.05, y + 0.25, 0.75, 0.5, (k + i * 5) % 12 < 2 ? COL.green : '#5a5a5a');
+}
+function miniCamera(x, y, t) {
+  R(x, y, 2.5, 1.75, '#3c3c3c'); R(x + 0.75, y + 0.375, 1, 1, '#7FB2E5'); R(x + 1, y + 0.625, 0.5, 0.5, '#141414'); R(x + 0.25, y - 0.5, 0.75, 0.5, '#3c3c3c');
+  const f = t % 1400;
+  if (f < 140) alpha(1 - f / 140, () => { R(x - 1.5, y - 1.5, 5.5, 4.75, '#ffffff'); });  // flash
+}
+function controlDot(t, g) {   // blinking red light: "Claude is in control"
+  if (step(t, 500, 2)) return;
+  R(g.bx - 0.5, g.bt - 2, 1, 1, '#E8456B'); R(g.bx - 0.25, g.bt - 1.75, 0.25, 0.25, '#ffb3c1');
+}
+Object.assign(LIFE, {
+  remote: { loop: true, track: true, pose: t => {
+    const v = remoteVariant;
+    if (v === 'type') {
+      const k = step(t, 110, 3);
+      return { armL: 'fwd', armR: 'fwd', armLdy: k === 0 ? -0.5 : 0, armRdy: k === 2 ? -0.5 : 0, eyeDy: 0.5,
+        eyes: blinkAt(t, 3000, 2400) ? 'closed' : 'focus', fx: g => { miniKeyboard(g.cx - 3.5, g.gy - 1.5, t); controlDot(t, g); } };
+    }
+    if (v === 'look') {
+      return { armR: 'high', armRdy: 0.5, eyes: (t % 1400) < 200 ? 'closed' : 'open',
+        fx: g => { miniCamera(g.bx + g.W + 0.25, g.bt + 0.25, t); controlDot(t, g); } };
+    }
+    const press = (t % 700) < 140;   // click / move / scroll
+    return { armR: 'fwd', armRdy: press ? 0.5 : 0, eyes: blinkAt(t, 3200, 2600) ? 'closed' : 'open', dy: press && v === 'click' ? 0 : 0,
+      fx: g => { miniMouse(g.bx + g.W + 0.25, g.bt + 3.25, t, press && v !== 'move'); controlDot(t, g);
+        if (v === 'scroll') { const o = step(t, 150, 3); R(g.bx + g.W + 0.75, g.bt + 1.25 - o * 0.5, 0.5, 0.5, '#cfc8c0'); } } };
+  }},
+  alert: { dur: 2000, pose: t => {   // "heads up: Claude is taking the wheel"
+    const fx = g => { if (step(t, 160, 2) || t < 300) glyph('!', g.cx - 0.25, g.bt - 5, t < 1000 ? '#E8456B' : COL.star, 0.6); };
+    if (t < 350) { const p = t / 350; return { dy: -r2(6 * p * (1 - p)), eyes: 'wide', mouth: 'o', armL: 'up', armR: 'up', fx }; }
+    return { eyes: 'wide', eyeDy: 0.5, armL: step(t, 180, 2) ? 'up' : 'high', armR: step(t, 180, 2) ? 'high' : 'up', dx: t < 900 ? [0.5, -0.5][step(t, 80, 2)] : 0, fx };
+  }},
+});
+for (const [k, v] of Object.entries(LIFE)) A[k] = v;
+
+// ---------- needs: energy, hunger and fun drift over time and steer what it does ----------
+const needs = Object.assign({ energy: 0.85, hunger: 0.3, fun: 0.6 }, JSON.parse(localStorage.getItem('critter-needs') || '{}'));
+const isNight = () => { const h = new Date().getHours(); return h >= 23 || h < 6; };
+const isMorning = () => { const h = new Date().getHours(); return h >= 6 && h < 11; };
+function tickNeeds(dt, state) {
+  const min = 60000;
+  if (state === 'sleep') needs.energy += dt / (3 * min);
+  else needs.energy -= dt / ((state === 'work' ? 20 : 40) * min) * (isNight() ? 3 : 1);
+  needs.hunger += dt / (45 * min);
+  if (state === 'idle') needs.fun -= dt / (20 * min);
+  for (const k in needs) needs[k] = clamp(needs[k], 0, 1);
+}
+setInterval(() => localStorage.setItem('critter-needs', JSON.stringify(needs)), 30000);
+
+const SCENES = ['water', 'snack', 'coffee', 'butterfly', 'ball', 'blocks', 'paint', 'bubbles', 'juggle', 'stargaze', 'yawn', 'sweep', 'exercise', 'fishing', 'readBook'];
+let recentScenes = [];
+function sceneWeights() {
+  const bored = 1 - needs.fun, tired = 1 - needs.energy;
+  return {
+    water: 1, paint: 1, readBook: 1 + tired * 0.5, fishing: 0.8, sweep: 0.6,
+    snack: needs.hunger > 0.35 ? 1 + needs.hunger * 6 : 0.2,
+    coffee: (isMorning() ? 2.5 : 0.5) + tired * 1.5,
+    butterfly: 0.8 + bored, ball: 0.8 + bored * 1.5, blocks: 0.8 + bored, bubbles: 0.8 + bored, juggle: 0.6 + bored,
+    exercise: needs.energy > 0.6 ? 0.8 : 0.1,
+    yawn: needs.energy < 0.35 ? 4 : isNight() ? 1 : 0.1,
+    stargaze: isNight() ? 3 : 0,
+  };
+}
+function pickScene() {
+  const w = sceneWeights();
+  const pool = SCENES.filter(n => !recentScenes.includes(n) && w[n] > 0);
+  let total = pool.reduce((s, n) => s + w[n], 0), r = Math.random() * total;
+  for (const n of pool) if ((r -= w[n]) < 0) { recentScenes = [n, ...recentScenes].slice(0, 3); return n; }
+  return 'blink';
+}
+function goNap() { sleepy = true; setBase('sleep', ''); }
+
+// =====================================================================
+//  behaviour: what the critter should be doing
+// =====================================================================
+const MIN_HOLD = 900;            // ms an activity stays on screen before the next one replaces it
+const STUCK = { thinking: 5 * 60000, attention: 15 * 60000, work: 15 * 60000 };   // no events this long → assume interrupted (Esc)
+const PROTECTED = new Set(['alert', 'celebrate', 'hurt', 'hello', 'perk', 'surprised', 'drop', 'bye', 'love', 'cheer', 'home', 'jump', 'wink', 'dance', 'dropAsleep', 'groggy', 'stretch']);
+let run = null, base = 'idle', baseLabel = '', pending = null, lastEvent = performance.now(), autoTimer = 2500, dragging = false, sleepy = false, shake = 0;
+
+function play(name, opts = {}) {
+  run = { name, b: A[name], t: 0, started: performance.now(), ...opts };
+  run.b.init && run.b.init(run);
+}
+// Switch the looping "base" activity, respecting a minimum hold so quick tool calls don't flicker.
+function setBase(name, label = '') {
+  base = name; baseLabel = label;
+  if (dragging || PROTECTED.has(run.name)) return;   // finish the reaction first; finish() moves on to base
+  if (run.name === name) { pending = null; showBubble(label); return; }
+  const held = performance.now() - run.started;
+  if (run.b.loop && run.name !== 'idle' && run.name !== 'sleep' && held < MIN_HOLD) { pending = performance.now() + (MIN_HOLD - held); return; }
+  enterBase();
+}
+function enterBase() {
+  pending = null;
+  const needsRoom = base === 'terminal' || base === 'delegate' || base === 'searching';
+  if (needsRoom && Math.abs(STAGE.x - STW / 2) > 4 && run.name !== 'home') { play('home'); showBubble(baseLabel); return; }
+  play(base, { settle: run && run.name !== base }); showBubble(baseLabel);
+}
+// One-shot reaction; afterwards the critter continues with the current base activity.
+function react(name, label, opts = {}) {
+  if (dragging) return;
+  pending = null;
+  play(name, opts); showBubble(label ?? '');
+}
+function finish() {
+  const prev = run;
+  if (prev.b.onDone) prev.b.onDone(prev);
+  if (prev.then && !dragging) { play(prev.then); return; }
+  if (prev.name === 'home' || base !== 'idle') { enterBase(); return; }
+  play('idle', { settle: PROTECTED.has(prev.name) }); showBubble('');
+  autoTimer = LIFE[prev.name] ? 6000 + Math.random() * 6000 : 2500 + Math.random() * 3000;
+}
+
+// idle fidgets – only while Claude isn't doing anything
+const IDLE_POOL = [['blink',5],['look',3],['scuttle',2],['walk',4],['stretch',1],['wink',1],['spin',1],['jump',1]];
+function pickIdle() {
+  const total = IDLE_POOL.reduce((s, [, w]) => s + w, 0);
+  let r = Math.random() * total;
+  for (const [n, w] of IDLE_POOL) if ((r -= w) < 0) return n;
+  return 'blink';
+}
+
+// ---------- speech bubble ----------
+let bubbleText = '';
+function showBubble(text) {
+  bubbleText = text || '';
+  bubbleEl.innerHTML = bubbleText;
+  bubbleEl.classList.toggle('show', bubbleOn && !!bubbleText);
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' })[c]);
+const base_ = p => String(p).split(/[\\/]/).filter(Boolean).pop() || p;
+const short = (s, n = 26) => { s = String(s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 2) + '..' : s; };
+const tag = (verb, what) => `<b>${esc(verb)}</b>${what ? ' ' + esc(what) : ''}`;
+const dur = ms => { const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`; };
+
+// ---------- map tools → animations ----------
+const isComputerUse = tool => /^mcp__(computer-use__|remote-devices__computer)/i.test(tool || '');
+const RC = '<span class="rc"></span>';
+function remoteActivity(tool, inp) {
+  const name = String(tool).split('__').pop().toLowerCase().replace(/^computer_(?!batch)/, '');
+  const acts = name === 'computer_batch' || name === 'batch' ? (inp.actions || []) : [inp.action || name];
+  const a = acts.find(x => !/screenshot|zoom|wait|cursor_position/.test(x)) || acts[0] || name;
+  const app = inp.app ? short(inp.app, 18) : '';
+  if (/screenshot|zoom|switch_display|cursor_position/.test(a)) return ['look', 'Looking at your screen'];
+  if (/request_access|list_granted/.test(a)) return ['look', app ? `Asking to use ${app}` : 'Asking for access'];
+  if (/open_application/.test(a)) return ['click', app ? `Opening ${app}` : 'Opening an app'];
+  if (/^type$|write_clipboard/.test(a)) return ['type', 'Typing'];
+  if (/key/.test(a)) return ['type', 'Pressing keys'];
+  if (/scroll/.test(a)) return ['scroll', 'Scrolling'];
+  if (/mouse_move|drag/.test(a)) return ['move', 'Moving the mouse'];
+  if (/click|mouse_down|mouse_up/.test(a)) return ['click', 'Clicking'];
+  if (/read_clipboard/.test(a)) return ['look', 'Reading the clipboard'];
+  if (/wait/.test(a)) return ['look', 'Waiting'];
+  return ['click', 'Using your PC'];
+}
+
+function toolActivity(tool, inp) {
+  const t = tool.toLowerCase();
+  const nice = t.startsWith('mcp__') ? tool.split('__').pop().replace(/_/g, ' ') : tool;
+  if (/^(read|notebookread)$|read_file|get_page_text|read_page|read_artifact|read_console/.test(t)) return ['reading', tag('Reading', short(base_(inp.file_path || inp.url || nice)))];
+  if (/^(glob|grep|ls)$|search_files|find/.test(t)) return ['searching', tag('Looking for', short(inp.pattern || inp.query || nice))];
+  if (/^(edit|multiedit|write|notebookedit)$|str_replace|create_file|update_file|publish|edit_version/.test(t)) return ['typing', tag(t === 'write' ? 'Writing' : 'Editing', short(base_(inp.file_path || nice)))];
+  if (/^(bash|powershell)$|terminal|shell|run_command/.test(t)) return ['terminal', tag('Running', short(inp.command || nice, 28))];
+  if (/websearch|web_search|duckduckgo/.test(t)) return ['searching', tag('Searching', short(inp.query || 'the web'))];
+  if (/webfetch|navigate|browser|fetch|preview/.test(t)) { let h = inp.url; try { h = new URL(inp.url).host; } catch {} return ['searching', h ? tag('Browsing', short(h)) : tag('Using the browser', '')]; }
+  if (/^(task|agent)$/.test(t)) return ['delegate', tag('Sending helpers', short(inp.description))];
+  if (/todowrite|update_plan|todo|plan/.test(t)) return ['planning', tag('Planning', '')];
+  if (/askuserquestion/.test(t)) return ['attention', tag('Has a question!', '')];
+  if (/exitplanmode/.test(t)) return ['attention', tag('Plan ready!', '')];
+  if (/computer|screenshot|click/.test(t)) return ['tinker', tag('Using the browser', '')];
+  return ['loading', tag('Using', short(nice))];
+}
+
+// ---------- several Claude Code sessions at once ----------
+// Each session remembers what it is doing; the critter shows the one that matters most:
+// a session waiting for you first, otherwise the most recently active busy one.
+const sessions = new Map();   // id → { state: 'idle'|'busy'|'attention', anim, label, at, hookTs, turnStart }
+function sess(id) {
+  if (!sessions.has(id)) sessions.set(id, { state: 'idle', anim: 'idle', label: '', at: performance.now(), hookTs: 0, turnStart: performance.now() });
+  return sessions.get(id);
+}
+function pickBase() {
+  let best = null;
+  for (const s of sessions.values()) {
+    if (s.state === 'idle') continue;
+    const rank = s.state === 'attention' ? 2 : s.anim === 'remote' ? 1 : 0;
+    if (!best || rank > best.rank || (rank === best.rank && s.at > best.s.at)) best = { s, rank };
+  }
+  if (!best) return [sleepy ? 'sleep' : 'idle', ''];
+  if (best.s.variant) remoteVariant = best.s.variant;
+  const busy = [...sessions.values()].filter(s => s.state !== 'idle').length;
+  return [best.s.anim, best.s.label + (busy > 1 ? ` <i>+${busy - 1}</i>` : '')];
+}
+function refresh(reaction, label, opts) {
+  const [anim, lbl] = pickBase();
+  base = anim; baseLabel = lbl;
+  if (reaction) react(reaction, label, opts); else setBase(anim, lbl);
+}
+function checkStuck(now) {
+  let changed = false;
+  for (const s of sessions.values()) {
+    if (s.state === 'idle') continue;
+    const limit = s.state === 'attention' ? STUCK.attention : s.anim === 'thinking' ? STUCK.thinking : STUCK.work;
+    if (now - s.at > limit) { s.state = 'idle'; s.anim = 'idle'; s.label = ''; s.remote = false; changed = true; }
+  }
+  if (changed) refresh();
+}
+
+function onClaudeEvent(ev) {
+  const now = performance.now();
+  if (ev.chat) return;                       // the chat window drives the critter itself
+  const id = ev.session || 'default', s = sess(id);
+  // async hooks may arrive out of order: ignore anything older than what this session already showed
+  if (ev.ts && s.hookTs && ev.ts < s.hookTs) return;
+  if (ev.ts) s.hookTs = ev.ts;
+  const wasAsleep = run.name === 'sleep';
+  lastEvent = now; s.at = now;
+  const busy = (anim, label) => { s.state = 'busy'; s.anim = anim; s.label = label; sleepy = false; };
+
+  switch (ev.event) {
+    case 'SessionStart':
+      if (ev.source === 'compact') { busy('thinking', tag('Thinking...', '')); refresh(); break; }
+      s.state = 'idle'; sleepy = false;
+      refresh(pickBase()[0] === 'idle' ? 'hello' : null, tag('Hi!', ''));
+      break;
+    case 'UserPromptSubmit':
+      s.turnStart = now; busy('thinking', tag('Thinking...', ''));
+      refresh(wasAsleep ? 'surprised' : 'perk', '');
+      break;
+    case 'PreToolUse': {
+      if (isComputerUse(ev.tool)) {
+        const [variant, what] = remoteActivity(ev.tool, ev.input || {});
+        const first = !s.remote;
+        s.remote = true; s.variant = variant; busy('remote', RC + tag(what, ''));
+        if (first) refresh('alert', RC + tag('Claude is taking control of your PC!', ''));
+        else refresh();
+        break;
+      }
+      const [anim, label] = toolActivity(ev.tool, ev.input || {});
+      const released = s.remote; s.remote = false; s.variant = null;
+      busy(anim, label);
+      refresh(released ? 'wink' : wasAsleep ? 'perk' : null, released ? tag('Done with your PC', '') : label);
+      break;
+    }
+    case 'PostToolUse':
+    case 'PostToolUseFailure':
+      if (s.remote) { s.variant = 'look'; busy('remote', RC + tag('Controlling your PC', '')); }   // still in control between actions
+      else busy('thinking', tag('Thinking...', ''));
+      if (ev.failed) refresh('hurt', tag('Oops - retrying...', ''));
+      else if (/^(task|agent)$/i.test(ev.tool)) refresh('cheer', tag('Helpers are back!', ''));
+      else refresh();
+      break;
+    case 'PermissionRequest':
+      s.state = 'attention'; s.anim = 'attention'; s.label = tag('Needs your OK!', short(ev.tool)); sleepy = false;
+      refresh(wasAsleep ? 'surprised' : null, s.label);
+      break;
+    case 'Notification':
+      if (/permission|approv/i.test(ev.message)) { s.state = 'attention'; s.anim = 'attention'; s.label = tag('Needs your OK!', ''); refresh(); }
+      else if (/waiting|idle|input/i.test(ev.message)) { s.state = 'idle'; refresh(); }
+      else { s.state = 'attention'; s.anim = 'attention'; s.label = esc(short(ev.message, 30)); refresh(); }
+      break;
+    case 'PreCompact':
+      busy('compact', tag('Tidying memory...', '')); refresh();
+      break;
+    case 'Stop': {
+      const took = now - s.turnStart, long = took > 20000;
+      const hadPc = s.remote;
+      s.state = 'idle'; s.anim = 'idle'; s.label = ''; s.remote = false; s.variant = null;
+      refresh(long ? 'celebrate' : 'cheer', hadPc ? tag('Done! Your PC is all yours', '') : long ? tag('All done!', `(${dur(took)})`) : tag('Done!', ''));
+      break;
+    }
+    case 'SubagentStop':
+      break;
+    case 'SessionEnd':
+      sessions.delete(id);
+      refresh(sessions.size ? null : 'bye', tag('Bye!', ''));
+      break;
+  }
+}
+
+// =====================================================================
+//  main loop (≈30 fps is plenty for pixel art and saves CPU)
+// =====================================================================
+let last = performance.now(), lastStuckCheck = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (now - last < 31) return;
+  const dt = Math.min(80, now - last); last = now;
+  run.t += dt;
+
+  if (now - lastStuckCheck > 2000) { lastStuckCheck = now; checkStuck(now); }
+  if (pending && now >= pending && !PROTECTED.has(run.name)) enterBase();
+  const doneByUpdate = run.b.update && run.b.update(dt, run);
+  const isLoop = run.dur ? false : run.b.loop, length = run.dur || run.b.dur;
+  if (doneByUpdate || (!isLoop && length && run.t >= length)) finish();
+  else if (base === 'idle' && run.name === 'idle' && !dragging) {
+    autoTimer -= dt;
+    if (needs.energy < 0.15) play('yawn');                           // yawn → nap (see LIFE.yawn.onDone)
+    else if (autoTimer <= 0) play(Math.random() < 0.45 ? pickScene() : pickIdle());
+  }
+  tickNeeds(dt, base === 'sleep' ? 'sleep' : base === 'idle' ? 'idle' : 'work');
+  if (base === 'sleep' && sleepy && needs.energy >= 0.95 && run.name === 'sleep' && !dragging) {   // well rested → wake up
+    sleepy = false; const [a, l] = pickBase(); base = a; baseLabel = l; react('stretch', '');
+  }
+  if (dragging) shake *= Math.pow(0.5, dt / 400);
+  // hide bubbles left over from one-shot reactions
+  if (base === 'idle' && run.name === 'idle' && bubbleText && run.t > 2500) showBubble('');
+
+  G.clearRect(0, 0, cv.width, cv.height);
+  const pose = run.b.pose(run.t, run);
+  if (run.b.track && pose.eyeDx == null) { pose.eyeDx = look.x; pose.eyeDy = look.y; }
+  if (run.settle && run.t < 110) {   // tiny squash when switching activity, so changes feel physical
+    pose.w = (pose.w ?? 8) + 1; pose.h = (pose.h ?? 6) - 0.5; pose.legLen = (pose.legLen ?? 2) - 0.5;
+  }
+  drawChar(STAGE.x, GROUND, pose);
+
+  // bubble follows the critter's head and never leaves the window
+  if (lastGeom) {
+    const half = bubbleEl.offsetWidth / 2 + 3;
+    bubbleEl.style.left = clamp(lastGeom.cx * U, half, cv.width - half) + 'px';
+    bubbleEl.style.top = Math.max(2, (GROUND - 14.5) * U - bubbleEl.offsetHeight) + 'px';
+  }
+}
+
+// =====================================================================
+//  mouse: click-through, drag, pet, menu
+// =====================================================================
+const api = window.buddy || { setIgnore(){}, dragStart(){}, dragEnd(){}, menu(){}, on(){} };
+let ignoring = true, down = null, clickTimer = null, pets = [];
+function overCritter(x, y) {
+  if (x < 0 || y < 0 || x >= cv.width || y >= cv.height) return false;
+  if (lastGeom) {   // generous box around the body so thin legs are easy to grab
+    const g = lastGeom;
+    if (x >= (g.bx - 2) * U && x <= (g.bx + g.W + 2) * U && y >= (g.bt - 1) * U && y <= (g.gy + 0.5) * U) return true;
+  }
+  return G.getImageData(x, y, 1, 1).data[3] > 40;
+}
+addEventListener('mousemove', e => {
+  if (dragging || down) return;
+  const over = overCritter(e.clientX, e.clientY);
+  document.body.style.cursor = over ? 'grab' : '';
+  if (over === ignoring) { ignoring = !over; api.setIgnore(ignoring); }
+});
+function pet() {
+  const now = performance.now();
+  pets = pets.filter(t => now - t < 4000); pets.push(now);
+  needs.fun = Math.min(1, needs.fun + 0.08);
+  if (base === 'sleep') { sleepy = false; lastEvent = now; const [a, l] = pickBase(); base = a; baseLabel = l; react('surprised', ''); return; }
+  if (pets.length >= 5) { pets = []; react('dance', tag('Wheee!', ''), { dur: 3200 }); return; }
+  if (base === 'idle') { lastEvent = now; react('love', ''); } else react('wink', baseLabel);
+}
+addEventListener('mousedown', e => {
+  if (e.button !== 0 || !overCritter(e.clientX, e.clientY)) return;
+  down = { sx: e.screenX, sy: e.screenY, cx: e.clientX, cy: e.clientY };
+  const move = m => { if (!dragging && Math.hypot(m.screenX - down.sx, m.screenY - down.sy) > 4) startDrag(); };
+  const up = () => {
+    removeEventListener('mousemove', move, true); removeEventListener('mouseup', up, true);
+    document.body.style.cursor = 'grab';
+    if (dragging) {
+      dragging = false; api.dragEnd();
+      if (run.name === 'heldAsleep') play('dropAsleep');               // still asleep: soft landing, keeps snoozing
+      else play('drop', run.woke ? { then: 'groggy' } : {});
+    }
+    else if (e.detail < 2) { clearTimeout(clickTimer); clickTimer = setTimeout(pet, 240); }   // wait: it may be a double-click
+    down = null;
+  };
+  addEventListener('mousemove', move, true); addEventListener('mouseup', up, true);
+});
+function startDrag() {
+  clearTimeout(clickTimer);
+  dragging = true; pending = null; document.body.style.cursor = 'grabbing';
+  api.dragStart({ x: down.cx, y: down.cy }); showBubble(''); shake = 0;
+  if (base === 'sleep') play('heldAsleep'); else play('held');
+}
+// shaking it while it sleeps wakes it up (gently carrying it does not)
+api.on('drag-move', d => {
+  shake += d;
+  if (run.name === 'heldAsleep' && shake > 650) {
+    sleepy = false; const [a, l] = pickBase(); base = a; baseLabel = l;
+    play('held', { woke: true }); showBubble(tag('Huh?!', ''));
+  }
+});
+addEventListener('dblclick', e => { if (overCritter(e.clientX, e.clientY)) { clearTimeout(clickTimer); react('jump', baseLabel); } });
+addEventListener('contextmenu', e => {
+  e.preventDefault();
+  const hidden = ['home', 'held', 'drop', 'walk', 'heldAsleep', 'dropAsleep', ...SCENES];
+  api.menu({ anims: Object.keys(A).filter(n => !hidden.includes(n)), scenes: SCENES, needs });
+});
+addEventListener('mouseleave', () => { if (!dragging && !down && !ignoring) { ignoring = true; api.setIgnore(true); document.body.style.cursor = ''; } });
+
+api.on('cursor', c => {   // eyes follow the mouse while idle
+  if (!lastGeom) return;
+  const dx = c.x - lastGeom.cx * U, dy = c.y - (lastGeom.bt + 2) * U;
+  look.x = Math.abs(dx) < 30 ? 0 : (dx > 0 ? 0.5 : -0.5);
+  look.y = dy < -120 ? -0.5 : dy > 120 ? 0.5 : 0;
+});
+let demoUntil = 0;   // while the demo plays, real events wait their turn so the show stays readable
+api.on('claude-event', ev => { if (performance.now() < demoUntil) return; onClaudeEvent(ev); });
+api.on('play', n => { if (A[n].loop) react(n, '', { dur: 4000 }); else react(n, ''); });
+api.on('scene', n => { if (base === 'sleep') { sleepy = false; base = pickBase()[0]; } react(n, ''); });
+
+// ---------- chat window → critter ----------
+api.on('chat-state', st => {
+  const s = sess('chat'); s.at = performance.now(); s.hookTs = 0;
+  const wake = () => { if (run.name === 'sleep' || base === 'sleep') { sleepy = false; return 'surprised'; } return null; };
+  switch (st.phase) {
+    case 'listen': s.state = 'busy'; s.anim = 'listening'; s.label = tag('Listening...', ''); refresh(wake()); break;
+    case 'listen-end': if (s.anim === 'listening') { sessions.delete('chat'); refresh(); } break;
+    case 'start': s.state = 'busy'; s.anim = 'thinking'; s.label = tag('Thinking...', ''); refresh(wake() || 'perk', ''); break;
+    case 'tool': s.state = 'busy'; s.anim = 'searching'; s.label = tag('Searching', short(st.query || st.tool)); refresh(); break;
+    case 'answer': s.state = 'busy'; s.anim = 'talking'; s.label = tag('Answering...', ''); refresh(); break;
+    case 'done': sessions.delete('chat'); refresh(st.error ? 'hurt' : 'wink', st.error ? tag('Hmm, that failed', '') : ''); break;
+  }
+});
+api.on('bubble', v => { bubbleOn = v; showBubble(bubbleText); });
+api.on('demo', runDemo);
+api.on('hello', () => react('hello', tag('Here I am!', '')));
+
+// =====================================================================
+//  demo: a fake Claude Code session so you can see every reaction
+// =====================================================================
+function runDemo() {
+  const D = 'demo-1', D2 = 'demo-2';
+  const seq = [
+    [0, { event: 'SessionStart', source: 'startup' }],
+    [2500, { event: 'UserPromptSubmit' }],
+    [2600, { event: 'PreToolUse', tool: 'TodoWrite', input: {} }],
+    [2400, { event: 'PostToolUse', tool: 'TodoWrite' }],
+    [600, { event: 'PreToolUse', tool: 'Glob', input: { pattern: 'src/**/*.ts' } }],
+    [2000, { event: 'PostToolUse', tool: 'Glob' }],
+    [300, { event: 'PreToolUse', tool: 'Read', input: { file_path: 'C:/proj/src/server.ts' } }],
+    [2600, { event: 'PostToolUse', tool: 'Read' }],
+    [600, { event: 'PreToolUse', tool: 'WebSearch', input: { query: 'electron transparent window' } }],
+    [2600, { event: 'PostToolUse', tool: 'WebSearch' }],
+    [500, { event: 'PreToolUse', tool: 'Edit', input: { file_path: 'C:/proj/src/server.ts' } }],
+    [3000, { event: 'PostToolUse', tool: 'Edit' }],
+    [400, { event: 'PreToolUse', tool: 'Bash', input: { command: 'npm test' } }],
+    [3000, { event: 'PostToolUseFailure', tool: 'Bash', failed: true }],
+    [2200, { event: 'PreToolUse', tool: 'Task', input: { description: 'review the fix' } }],
+    [300, { event: 'UserPromptSubmit', session: D2 }],                      // a second Claude window starts working
+    [3200, { event: 'PostToolUse', tool: 'Task' }],
+    [2200, { event: 'PermissionRequest', tool: 'Bash' }],
+    [3000, { event: 'PreToolUse', tool: 'Bash', input: { command: 'git commit -m "fix"' } }],
+    [2200, { event: 'PostToolUse', tool: 'Bash' }],
+    [800, { event: 'PreCompact' }],
+    [3000, { event: 'Stop', session: D2 }],
+    [2500, { event: 'Stop' }],
+  ];
+  const total = seq.reduce((a, [d]) => a + d, 0) + 4000;
+  demoUntil = performance.now() + total;
+  setTimeout(() => { sessions.delete(D); sessions.delete(D2); refresh(); }, total);
+  let at = 0;
+  for (const [d, ev] of seq) {
+    at += d;
+    setTimeout(() => {
+      onClaudeEvent({ session: D, ...ev });
+      if (ev.event === 'UserPromptSubmit' && !ev.session) sess(D).turnStart = performance.now() - 25000;   // pretend it was a long turn
+    }, at);
+  }
+}
+
+play('idle');
+if (qs.get('demo') === '1') setTimeout(runDemo, 500);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

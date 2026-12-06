@@ -1,0 +1,19 @@
+{
+  "name": "critter-buddy",
+  "productName": "Critter Buddy",
+  "version": "1.0.0",
+  "description": "A pixel desktop pet for Windows that acts out what Claude Code is doing, lives its own little life, and can chat.",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "postinstall": "node scripts/make-exe.js",
+    "install-hooks": "node install-hooks.js",
+    "uninstall-hooks": "node install-hooks.js --uninstall",
+    "shortcut": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/create-shortcut.ps1",
+    "debug": "set CRITTER_DEBUG=1&& electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.6.1"
+  }
+}
