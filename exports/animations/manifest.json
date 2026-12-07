@@ -1,0 +1,807 @@
+{
+  "source": "index.html",
+  "fps": 25,
+  "unit": 7,
+  "width": 448,
+  "height": 238,
+  "animations": [
+    {
+      "name": "idle",
+      "anim": "idle",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "blink",
+      "anim": "blink",
+      "loop": false,
+      "frames": 18,
+      "durationMs": 720,
+      "sheet": {
+        "columns": 10,
+        "rows": 2,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "look",
+      "anim": "look",
+      "loop": false,
+      "frames": 70,
+      "durationMs": 2800,
+      "sheet": {
+        "columns": 10,
+        "rows": 7,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "scuttle",
+      "anim": "scuttle",
+      "loop": false,
+      "frames": 50,
+      "durationMs": 2000,
+      "sheet": {
+        "columns": 10,
+        "rows": 5,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "stretch",
+      "anim": "stretch",
+      "loop": false,
+      "frames": 45,
+      "durationMs": 1800,
+      "sheet": {
+        "columns": 10,
+        "rows": 5,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "walk",
+      "anim": "walk",
+      "loop": false,
+      "frames": 52,
+      "durationMs": 2080,
+      "sheet": {
+        "columns": 10,
+        "rows": 6,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "home",
+      "anim": "home",
+      "loop": false,
+      "frames": 25,
+      "durationMs": 1000,
+      "sheet": {
+        "columns": 10,
+        "rows": 3,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "jump",
+      "anim": "jump",
+      "loop": false,
+      "frames": 24,
+      "durationMs": 960,
+      "sheet": {
+        "columns": 10,
+        "rows": 3,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "spin",
+      "anim": "spin",
+      "loop": false,
+      "frames": 28,
+      "durationMs": 1120,
+      "sheet": {
+        "columns": 10,
+        "rows": 3,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "hello",
+      "anim": "hello",
+      "loop": false,
+      "frames": 55,
+      "durationMs": 2200,
+      "sheet": {
+        "columns": 10,
+        "rows": 6,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "cheer",
+      "anim": "cheer",
+      "loop": false,
+      "frames": 45,
+      "durationMs": 1800,
+      "sheet": {
+        "columns": 10,
+        "rows": 5,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "wink",
+      "anim": "wink",
+      "loop": false,
+      "frames": 33,
+      "durationMs": 1320,
+      "sheet": {
+        "columns": 10,
+        "rows": 4,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "love",
+      "anim": "love",
+      "loop": false,
+      "frames": 45,
+      "durationMs": 1800,
+      "sheet": {
+        "columns": 10,
+        "rows": 5,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "dance",
+      "anim": "dance",
+      "loop": true,
+      "frames": 80,
+      "durationMs": 3200,
+      "sheet": {
+        "columns": 10,
+        "rows": 8,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "celebrate",
+      "anim": "celebrate",
+      "loop": false,
+      "frames": 60,
+      "durationMs": 2400,
+      "sheet": {
+        "columns": 10,
+        "rows": 6,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "surprised",
+      "anim": "surprised",
+      "loop": false,
+      "frames": 35,
+      "durationMs": 1400,
+      "sheet": {
+        "columns": 10,
+        "rows": 4,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "sad",
+      "anim": "sad",
+      "loop": false,
+      "frames": 80,
+      "durationMs": 3200,
+      "sheet": {
+        "columns": 10,
+        "rows": 8,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "angry",
+      "anim": "angry",
+      "loop": false,
+      "frames": 55,
+      "durationMs": 2200,
+      "sheet": {
+        "columns": 10,
+        "rows": 6,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "hurt",
+      "anim": "hurt",
+      "loop": false,
+      "frames": 38,
+      "durationMs": 1520,
+      "sheet": {
+        "columns": 10,
+        "rows": 4,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "perk",
+      "anim": "perk",
+      "loop": false,
+      "frames": 17,
+      "durationMs": 680,
+      "sheet": {
+        "columns": 10,
+        "rows": 2,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "bye",
+      "anim": "bye",
+      "loop": false,
+      "frames": 50,
+      "durationMs": 2000,
+      "sheet": {
+        "columns": 10,
+        "rows": 5,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "thinking",
+      "anim": "thinking",
+      "loop": true,
+      "frames": 300,
+      "durationMs": 12000,
+      "sheet": {
+        "columns": 10,
+        "rows": 30,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "reading",
+      "anim": "reading",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "searching",
+      "anim": "searching",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "typing",
+      "anim": "typing",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "terminal",
+      "anim": "terminal",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "planning",
+      "anim": "planning",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "delegate",
+      "anim": "delegate",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "loading",
+      "anim": "loading",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "tinker",
+      "anim": "tinker",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "compact",
+      "anim": "compact",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "attention",
+      "anim": "attention",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "sleep",
+      "anim": "sleep",
+      "loop": true,
+      "frames": 135,
+      "durationMs": 5400,
+      "sheet": {
+        "columns": 10,
+        "rows": 14,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "held",
+      "anim": "held",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "drop",
+      "anim": "drop",
+      "loop": false,
+      "frames": 12,
+      "durationMs": 480,
+      "sheet": {
+        "columns": 10,
+        "rows": 2,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "water",
+      "anim": "water",
+      "loop": false,
+      "frames": 238,
+      "durationMs": 9520,
+      "sheet": {
+        "columns": 10,
+        "rows": 24,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "snack",
+      "anim": "snack",
+      "loop": false,
+      "frames": 170,
+      "durationMs": 6800,
+      "sheet": {
+        "columns": 10,
+        "rows": 17,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "coffee",
+      "anim": "coffee",
+      "loop": false,
+      "frames": 190,
+      "durationMs": 7600,
+      "sheet": {
+        "columns": 10,
+        "rows": 19,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "butterfly",
+      "anim": "butterfly",
+      "loop": false,
+      "frames": 275,
+      "durationMs": 11000,
+      "sheet": {
+        "columns": 10,
+        "rows": 28,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "ball",
+      "anim": "ball",
+      "loop": false,
+      "frames": 313,
+      "durationMs": 12520,
+      "sheet": {
+        "columns": 10,
+        "rows": 32,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "blocks",
+      "anim": "blocks",
+      "loop": false,
+      "frames": 275,
+      "durationMs": 11000,
+      "sheet": {
+        "columns": 10,
+        "rows": 28,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "paint",
+      "anim": "paint",
+      "loop": false,
+      "frames": 288,
+      "durationMs": 11520,
+      "sheet": {
+        "columns": 10,
+        "rows": 29,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "bubbles",
+      "anim": "bubbles",
+      "loop": false,
+      "frames": 213,
+      "durationMs": 8520,
+      "sheet": {
+        "columns": 10,
+        "rows": 22,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "juggle",
+      "anim": "juggle",
+      "loop": false,
+      "frames": 195,
+      "durationMs": 7800,
+      "sheet": {
+        "columns": 10,
+        "rows": 20,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "stargaze",
+      "anim": "stargaze",
+      "loop": false,
+      "frames": 350,
+      "durationMs": 14000,
+      "sheet": {
+        "columns": 10,
+        "rows": 35,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "yawn",
+      "anim": "yawn",
+      "loop": false,
+      "frames": 70,
+      "durationMs": 2800,
+      "sheet": {
+        "columns": 10,
+        "rows": 7,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "sweep",
+      "anim": "sweep",
+      "loop": false,
+      "frames": 213,
+      "durationMs": 8520,
+      "sheet": {
+        "columns": 10,
+        "rows": 22,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "exercise",
+      "anim": "exercise",
+      "loop": false,
+      "frames": 180,
+      "durationMs": 7200,
+      "sheet": {
+        "columns": 10,
+        "rows": 18,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "fishing",
+      "anim": "fishing",
+      "loop": false,
+      "frames": 225,
+      "durationMs": 9000,
+      "sheet": {
+        "columns": 10,
+        "rows": 23,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "readBook",
+      "anim": "readBook",
+      "loop": false,
+      "frames": 250,
+      "durationMs": 10000,
+      "sheet": {
+        "columns": 10,
+        "rows": 25,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "heldAsleep",
+      "anim": "heldAsleep",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "dropAsleep",
+      "anim": "dropAsleep",
+      "loop": false,
+      "frames": 13,
+      "durationMs": 520,
+      "sheet": {
+        "columns": 10,
+        "rows": 2,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "groggy",
+      "anim": "groggy",
+      "loop": false,
+      "frames": 65,
+      "durationMs": 2600,
+      "sheet": {
+        "columns": 10,
+        "rows": 7,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "talking",
+      "anim": "talking",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "listening",
+      "anim": "listening",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "remote-click",
+      "anim": "remote",
+      "variant": "click",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "remote-move",
+      "anim": "remote",
+      "variant": "move",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "remote-scroll",
+      "anim": "remote",
+      "variant": "scroll",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "remote-type",
+      "anim": "remote",
+      "variant": "type",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "remote-look",
+      "anim": "remote",
+      "variant": "look",
+      "loop": true,
+      "frames": 150,
+      "durationMs": 6000,
+      "sheet": {
+        "columns": 10,
+        "rows": 15,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    },
+    {
+      "name": "alert",
+      "anim": "alert",
+      "loop": false,
+      "frames": 50,
+      "durationMs": 2000,
+      "sheet": {
+        "columns": 10,
+        "rows": 5,
+        "frameWidth": 448,
+        "frameHeight": 238
+      }
+    }
+  ]
+}
