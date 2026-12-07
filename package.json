@@ -2,7 +2,7 @@
   "name": "critter-buddy",
   "productName": "Critter Buddy",
   "version": "1.0.0",
-  "description": "A pixel desktop pet for Windows that acts out what Claude Code is doing, lives its own little life, and can chat.",
+  "description": "A pixel desktop pet for Windows that acts out what Claude Code is doing, lives its own little life, and opens the Claude app for you.",
   "private": true,
   "main": "main.js",
   "scripts": {

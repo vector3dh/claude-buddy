@@ -1,8 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 // Only these channels can be used from the pages.
-const SEND = ['set-ignore', 'drag-start', 'drag-end', 'menu', 'chat-send', 'chat-stop', 'chat-new', 'chat-hide', 'voice-listen', 'voice-stop', 'chat-speak-pref', 'speak-sapi', 'speak-stop'];
-const RECV = ['cursor', 'claude-event', 'play', 'scene', 'bubble', 'demo', 'hello', 'drag-move', 'chat-state',
-              'chat-delta', 'chat-tool', 'chat-done', 'voice-status', 'voice-result', 'chat-init'];
+const SEND = ['set-ignore', 'drag-start', 'drag-end', 'menu', 'menu-size', 'menu-action', 'menu-close'];
+const RECV = ['cursor', 'claude-event', 'play', 'scene', 'bubble', 'demo', 'hello', 'drag-move', 'scale', 'opened-claude',
+              'menu-open', 'menu-state', 'menu-closed'];
 contextBridge.exposeInMainWorld('buddy', {
   setIgnore: v => ipcRenderer.send('set-ignore', v),
   dragStart: off => ipcRenderer.send('drag-start', off),

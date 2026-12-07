@@ -3,12 +3,13 @@
 A pixel critter that lives on your Windows desktop and acts out what [Claude Code](https://claude.com/claude-code) is doing:
 it reads when Claude reads, types when Claude edits, works a little terminal when Claude runs commands, and
 raises the alarm when Claude takes control of your PC. When Claude is idle, it lives its own little life,
-and you can chat with it.
+and it opens the Claude app for you whenever you want to talk to Claude.
 
 ## Requirements
 - Windows 10/11
 - [Node.js](https://nodejs.org) 18+
-- Claude Code installed and signed in (for the reactions and the chat)
+- Claude Code installed (for the reactions)
+- Optional: the [Claude desktop app](https://claude.ai/download) (otherwise "Open Claude" opens claude.ai in your browser)
 
 ## Install
 ```powershell
@@ -22,8 +23,10 @@ To disconnect from Claude Code: `npm run uninstall-hooks`.
 
 ## Using it
 - Drag it anywhere (it always stays on screen). Click to pet it, double-click to make it jump, pet it 5 times quickly to make it dance.
-- Right-click it or the tray icon for the menu: chat, hide/show, "Do something", play any animation, simulate a Claude session,
-  size, speech bubble, chat options, **Start with Windows**, reset position, quit. Left-click the tray icon to hide/show.
+- Right-click it for its own small menu: **Open Claude**, "Do something", play any animation, simulate a Claude session,
+  settings (size, speech bubble, **Start with Windows**, reset position), hide, quit. It works with the keyboard too
+  (arrows, Enter, Esc). Right-click the tray icon for the same essentials; left-click it to hide/show.
+- **Ctrl+Shift+Space** (or **Open Claude** in the menu) opens the Claude desktop app, or claude.ai if the app isn't installed.
 - Launching it again while it runs brings the critter back into view.
 
 ## What it does when Claude...
@@ -63,15 +66,6 @@ Three needs steer it (shown at the top of the right-click menu): **energy** (yaw
 **food** (snacks when hungry) and **fun** (plays more when bored; petting helps). Pick a hobby yourself under "Do something".
 Picking it up while it sleeps keeps it asleep (it dangles, snoring); shake it and it wakes up groggy.
 
-## Chat
-Press **Ctrl+Shift+Space** (or right-click > Chat with Critter) to open a small chat window. Messages go to your
-installed Claude Code (`claude -p`, Haiku by default, Sonnet in the Chat menu) running in an empty folder with no file
-or shell tools. It remembers the conversation until you press **+**.
-- **Web search** uses a `duckduckgo` MCP server from your `~/.claude.json`, if you have one (toggle in the Chat menu).
-- **Voice input** (mic button) uses Windows' offline speech recognition; pick the language under Chat > Voice language.
-  Languages come from Windows' speech packs (Settings > Time & language > Language & region).
-- **Read aloud** (speaker button) uses Windows voices.
-
 ## How it works
 ```
 Claude Code ──hook──► ~/.claude/critter-buddy-hook.js ──HTTP POST──► main.js (127.0.0.1:47321) ──► index.html (the critter)
@@ -79,10 +73,13 @@ Claude Code ──hook──► ~/.claude/critter-buddy-hook.js ──HTTP POST�
 - `install-hooks.js` adds `async` command hooks for 11 Claude Code events. Claude starts them in the background and
   never waits; if the app is closed they exit silently. Events are time-stamped so out-of-order ones are dropped.
 - `main.js` is the Electron main process: a transparent, click-through, always-on-top window, the localhost event
-  server (it keeps only the fields the critter needs, never file contents), tray, menus and window clamping.
+  server (it keeps only the fields the critter needs, never file contents, and only accepts requests from local tools),
+  tray, menus and window clamping.
 - `index.html` draws everything on a canvas in code (no image files) and decides what the critter does.
-- `chat-main.js` / `chat.html` run the chat; `listen.ps1` does speech-to-text with `System.Speech`.
+- `menu.html` is the right-click menu (a small popup window).
+- `claude-app.js` finds and opens the Claude desktop app (install folder, Start-menu entry, `claude://` link, then claude.ai).
 
 ## Development
 `npm run debug` starts it with `CRITTER_DEBUG=1`, which adds local-only test endpoints
-(`/snap` window screenshot, `/demo`, `/state`, `/eval`, `/send`, `/click`, `/chat-send`, `/xchat`). Never enabled otherwise.
+(`/snap` window screenshot, `/menu-snap`, `/bounds`, `/demo`, `/state`, `/eval`, `/menu-eval`, `/send`, `/click`
+(`&button=right` opens the menu), `/menu`, `/action`). Never enabled otherwise.
