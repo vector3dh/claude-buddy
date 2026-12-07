@@ -26,7 +26,7 @@
 // =====================================================================
 const qs = new URLSearchParams(location.search);
 const STW = 64, STH = 34, GROUND = 31;          // stage in character units
-const U = +qs.get('u') || 7;                      // screen px per unit
+let U = +qs.get('u') || 7;                        // screen px per unit (changes with the Size setting)
 const cv = document.getElementById('stage');
 cv.width = STW * U; cv.height = STH * U;
 let G = cv.getContext('2d', { willReadFrequently: true });
@@ -766,7 +766,7 @@ const LIFE = {
       if (t < 1600) return { h: 6.5, w: 7.5, eyes: 'closed', mouth: 'yawn', armL: 'up', armR: 'up', armLdy: -0.5, armRdy: -0.5 };
       return { eyes: 'half', h: 5.75, armL: 'down', armR: 'down' };
     },
-    onDone: () => { if (needs.energy < 0.25) goNap(); } },
+    onDone: () => { if (needs.energy < 0.25 && base === 'idle') goNap(); } },   // never naps while Claude is busy
 
   sweep: { dur: 8500, init: run => { run.s = sideOf(); },
     update: (dt, run) => { if (run.t > 600 && run.t < 7600) STAGE.x = clamp(STAGE.x + run.s * dt * 0.0016, 12, STW - 12); },
@@ -816,14 +816,6 @@ const LIFE = {
   dropAsleep: { dur: 500, pose: t => ({ w: t < 200 ? 9 : 8.5, h: t < 200 ? 5 : 5.5, legLen: 1, eyes: 'closed' }) },
   groggy: { dur: 2600, pose: t => ({ eyes: t < 1600 ? ['half', 'closed'] : 'half', dx: r2(Math.sin(t / 220) * 0.75), h: 5.75, armL: 'down', armR: 'down',
     fx: g => { if (t < 1800) dizzyStars(t, g); if (t > 1800) glyph('?', g.cx - 1, g.bt - 4.5, '#cfc8c0'); } }) },
-
-  // chat
-  talking: { loop: true, pose: t => {
-    const m = ['o', 'line', undefined, 'o', 'smile'][step(t, 130, 5)];
-    return { mouth: m, eyes: blinkAt(t, 2800, 2200) ? 'closed' : 'open', armR: step(t, 700, 3) === 1 ? 'high' : 'side', armL: step(t, 900, 3) === 2 ? 'high' : 'side', dy: step(t, 520, 4) === 0 ? -0.5 : 0 };
-  }},
-  listening: { loop: true, pose: t => ({ armL: 'chin', eyes: blinkAt(t, 3000, 2500) ? 'closed' : 'wide', eyeDx: -0.5, turn: 0,
-    fx: g => { for (let i = 0; i < 3; i++) alpha(0.35 + 0.65 * ((step(t, 200, 3) + i) % 3 === 0 ? 1 : 0.3), () => R(g.bx - 2.5 - i, g.bt + 1.5 - i * 0.5, 0.5, 1.5 + i, COL.water)); } }) },
 };
 // ---------- Claude is controlling the PC (computer use) ----------
 let remoteVariant = 'click';
@@ -883,7 +875,9 @@ function tickNeeds(dt, state) {
   if (state === 'idle') needs.fun -= dt / (20 * min);
   for (const k in needs) needs[k] = clamp(needs[k], 0, 1);
 }
-setInterval(() => localStorage.setItem('critter-needs', JSON.stringify(needs)), 30000);
+const saveNeeds = () => localStorage.setItem('critter-needs', JSON.stringify(needs));
+setInterval(saveNeeds, 30000);
+addEventListener('beforeunload', saveNeeds);
 
 const SCENES = ['water', 'snack', 'coffee', 'butterfly', 'ball', 'blocks', 'paint', 'bubbles', 'juggle', 'stargaze', 'yawn', 'sweep', 'exercise', 'fishing', 'readBook'];
 let recentScenes = [];
@@ -1040,14 +1034,15 @@ function checkStuck(now) {
   for (const s of sessions.values()) {
     if (s.state === 'idle') continue;
     const limit = s.state === 'attention' ? STUCK.attention : s.anim === 'thinking' ? STUCK.thinking : STUCK.work;
-    if (now - s.at > limit) { s.state = 'idle'; s.anim = 'idle'; s.label = ''; s.remote = false; changed = true; }
+    if (now - s.at > limit) { s.state = 'idle'; s.anim = 'idle'; s.label = ''; s.remote = false; s.variant = null; changed = true; }
   }
+  // forget sessions that went quiet long ago without a SessionEnd (closed terminal)
+  for (const [id, s] of sessions) if (s.state === 'idle' && now - s.at > 60 * 60000) sessions.delete(id);
   if (changed) refresh();
 }
 
 function onClaudeEvent(ev) {
   const now = performance.now();
-  if (ev.chat) return;                       // the chat window drives the critter itself
   const id = ev.session || 'default', s = sess(id);
   // async hooks may arrive out of order: ignore anything older than what this session already showed
   if (ev.ts && s.hookTs && ev.ts < s.hookTs) return;
@@ -1095,7 +1090,7 @@ function onClaudeEvent(ev) {
       break;
     case 'Notification':
       if (/permission|approv/i.test(ev.message)) { s.state = 'attention'; s.anim = 'attention'; s.label = tag('Needs your OK!', ''); refresh(); }
-      else if (/waiting|idle|input/i.test(ev.message)) { s.state = 'idle'; refresh(); }
+      else if (/waiting|idle|input/i.test(ev.message)) { s.state = 'idle'; s.anim = 'idle'; s.label = ''; refresh(); }
       else { s.state = 'attention'; s.anim = 'attention'; s.label = esc(short(ev.message, 30)); refresh(); }
       break;
     case 'PreCompact':
@@ -1164,7 +1159,7 @@ function frame(now) {
 // =====================================================================
 //  mouse: click-through, drag, pet, menu
 // =====================================================================
-const api = window.buddy || { setIgnore(){}, dragStart(){}, dragEnd(){}, menu(){}, on(){} };
+const api = window.buddy || { setIgnore(){}, dragStart(){}, dragEnd(){}, menu(){}, send(){}, on(){} };
 let ignoring = true, down = null, clickTimer = null, pets = [];
 function overCritter(x, y) {
   if (x < 0 || y < 0 || x >= cv.width || y >= cv.height) return false;
@@ -1190,6 +1185,7 @@ function pet() {
 }
 addEventListener('mousedown', e => {
   if (e.button !== 0 || !overCritter(e.clientX, e.clientY)) return;
+  api.send('menu-close');   // a click on the critter closes its menu (this window never takes focus, so the menu isn't blurred)
   down = { sx: e.screenX, sy: e.screenY, cx: e.clientX, cy: e.clientY };
   const move = m => { if (!dragging && Math.hypot(m.screenX - down.sx, m.screenY - down.sy) > 4) startDrag(); };
   const up = () => {
@@ -1233,24 +1229,15 @@ api.on('cursor', c => {   // eyes follow the mouse while idle
   look.x = Math.abs(dx) < 30 ? 0 : (dx > 0 ? 0.5 : -0.5);
   look.y = dy < -120 ? -0.5 : dy > 120 ? 0.5 : 0;
 });
-let demoUntil = 0;   // while the demo plays, real events wait their turn so the show stays readable
-api.on('claude-event', ev => { if (performance.now() < demoUntil) return; onClaudeEvent(ev); });
-api.on('play', n => { if (A[n].loop) react(n, '', { dur: 4000 }); else react(n, ''); });
-api.on('scene', n => { if (base === 'sleep') { sleepy = false; base = pickBase()[0]; } react(n, ''); });
+let demoUntil = 0, demoQueue = [];   // while the demo plays, real events wait their turn so the show stays readable
+api.on('claude-event', ev => { if (performance.now() < demoUntil) { demoQueue.push(ev); return; } onClaudeEvent(ev); });
+api.on('play', n => { if (!A[n]) return; if (A[n].loop) react(n, '', { dur: 4000 }); else react(n, ''); });
+api.on('scene', n => { if (!LIFE[n]) return; if (base === 'sleep') { sleepy = false; [base, baseLabel] = pickBase(); } react(n, ''); });
 
-// ---------- chat window → critter ----------
-api.on('chat-state', st => {
-  const s = sess('chat'); s.at = performance.now(); s.hookTs = 0;
-  const wake = () => { if (run.name === 'sleep' || base === 'sleep') { sleepy = false; return 'surprised'; } return null; };
-  switch (st.phase) {
-    case 'listen': s.state = 'busy'; s.anim = 'listening'; s.label = tag('Listening...', ''); refresh(wake()); break;
-    case 'listen-end': if (s.anim === 'listening') { sessions.delete('chat'); refresh(); } break;
-    case 'start': s.state = 'busy'; s.anim = 'thinking'; s.label = tag('Thinking...', ''); refresh(wake() || 'perk', ''); break;
-    case 'tool': s.state = 'busy'; s.anim = 'searching'; s.label = tag('Searching', short(st.query || st.tool)); refresh(); break;
-    case 'answer': s.state = 'busy'; s.anim = 'talking'; s.label = tag('Answering...', ''); refresh(); break;
-    case 'done': sessions.delete('chat'); refresh(st.error ? 'hurt' : 'wink', st.error ? tag('Hmm, that failed', '') : ''); break;
-  }
-});
+// the Size setting changed: redraw at the new scale without forgetting anything
+api.on('scale', u => { if (!(u > 0) || u === U) return; U = u; cv.width = STW * U; cv.height = STH * U; });
+// "Open Claude" from the menu or Ctrl+Shift+Space
+api.on('opened-claude', how => { if (dragging) return; react('wink', how === 'web' ? tag('Opening claude.ai', '') : how ? tag('Opening Claude', '') : tag("Couldn't open Claude", '')); });
 api.on('bubble', v => { bubbleOn = v; showBubble(bubbleText); });
 api.on('demo', runDemo);
 api.on('hello', () => react('hello', tag('Here I am!', '')));
@@ -1259,6 +1246,7 @@ api.on('hello', () => react('hello', tag('Here I am!', '')));
 //  demo: a fake Claude Code session so you can see every reaction
 // =====================================================================
 function runDemo() {
+  if (performance.now() < demoUntil) return;   // already playing
   const D = 'demo-1', D2 = 'demo-2';
   const seq = [
     [0, { event: 'SessionStart', source: 'startup' }],
@@ -1287,7 +1275,10 @@ function runDemo() {
   ];
   const total = seq.reduce((a, [d]) => a + d, 0) + 4000;
   demoUntil = performance.now() + total;
-  setTimeout(() => { sessions.delete(D); sessions.delete(D2); refresh(); }, total);
+  setTimeout(() => {
+    sessions.delete(D); sessions.delete(D2); refresh();
+    const q = demoQueue; demoQueue = []; q.forEach(onClaudeEvent);   // catch up on what Claude did meanwhile
+  }, total);
   let at = 0;
   for (const [d, ev] of seq) {
     at += d;

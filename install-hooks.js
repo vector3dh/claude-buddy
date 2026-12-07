@@ -1,4 +1,4 @@
-﻿// Adds (or with --uninstall removes) Critter Buddy hooks in ~/.claude/settings.json.
+// Adds (or with --uninstall removes) Critter Buddy hooks in ~/.claude/settings.json.
 // The relay script is copied to ~/.claude/critter-buddy-hook.js so it keeps working wherever this folder lives.
 const fs = require('fs'), path = require('path'), os = require('os');
 const dir = path.join(os.homedir(), '.claude');
@@ -17,6 +17,7 @@ if (fs.existsSync(file) && !fs.existsSync(file + '.critter-backup')) fs.copyFile
 const hooks = settings.hooks || {};
 // remove any previous Critter Buddy entries
 for (const ev of Object.keys(hooks)) {
+  if (!Array.isArray(hooks[ev])) continue;   // not ours, leave it alone
   hooks[ev] = hooks[ev].map(g => ({ ...g, hooks: (g.hooks || []).filter(h => !String(h.command || '').includes(MARK)) }))
                        .filter(g => g.hooks.length);
   if (!hooks[ev].length) delete hooks[ev];
@@ -38,4 +39,4 @@ if (Object.keys(hooks).length) settings.hooks = hooks; else delete settings.hook
 fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(file, JSON.stringify(settings, null, 2) + '\n');
 console.log(uninstall ? 'Critter Buddy hooks removed.' : `Critter Buddy hooks installed for ${EVENTS.length} events.`);
-console.log('Backup of the previous settings: ' + file + '.critter-backup');
+if (fs.existsSync(file + '.critter-backup')) console.log('Backup of the previous settings: ' + file + '.critter-backup');
